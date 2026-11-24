@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest'
+import { deepSeekEvents, parseDeepSeekRequest } from '../../server/agent/deepSeek'
+import { consumeAgentStream } from '../../src/agent/replyStream'
+import { buildAgentContext } from '../../src/agent/selectionContext'
+import { graphFixture } from '../fixtures/documents/sceneGraphFixture'
+
+const address = { projectId: 'e8-demo', pageId: 'p2' }
+const built = buildAgentContext(graphFixture(), address, [
+  { address, objectIds: ['incoming', 'main'], text: '改成蓝色虚线' },
+  { address, objectIds: ['crossing'], text: '第三条表示什么？' },
+], '')
+if (!built.ok) throw new Error(built.code)
+const { context } = built
+const event = (content: string | null, finish_reason: string | null = null) => `data: ${JSON.stringify({
+  choices: [{ index: 0, delta: { content }, finish_reason }],
+})}\r\n\r\n`
+const marker = '\n@@CANVAS_PROPOSAL@@\n'
+const change = (ref: string) => ({ ref, changes: { stroke: '#0000ff', strokeStyle: 'dashed' } })
+const proposal = JSON.stringify({ kind: 'style', updates: [change('o1'), change('o2')] })
+
+function source(input: string) {
+  const data = new TextEncoder().encode(input)
+  return new ReadableStream<Uint8Array>({ start(controller) {
+    for (let i = 0; i < data.length; i += 7) controller.enqueue(data.slice(i, i + 7))
+    controller.close()
+  } })
+}
+
+describe('DeepSeek 在线试验 · 数据边界与流适配', () => {
+  it('服务器只接受有界的本轮文字、标记别名、类型和样式', () => {
+    const payload = context.request
+    expect(parseDeepSeekRequest(payload)).toEqual(payload)
+    expect(parseDeepSeekRequest({ ...payload, pageId: 'p2' })).toBeUndefined()
+    expect(parseDeepSeekRequest({ ...payload, objects: [{ ...payload.objects[0], x: 20 }] })).toBeUndefined()
+    expect(parseDeepSeekRequest({ ...payload, instruction: 'a'.repeat(1001) })).toBeUndefined()
+    expect(parseDeepSeekRequest({ ...payload, interactions: [{ text: '问题', refs: ['other-id'] }] })).toBeUndefined()
+    expect(parseDeepSeekRequest({ ...payload, interactions: [payload.interactions[0]] })).toBeUndefined()
+    expect(parseDeepSeekRequest({ ...payload, interactions: [{ ...payload.interactions[0], id: 'real-id' }] })).toBeUndefined()
+  })
+
+  it('切分的 UTF-8、SSE 和分隔标记得到可流式展示的文字与完整建议', async () => {
+    const raw = ': keep-alive\r\n\r\n' + event('第一段') + event('第二段' + marker.slice(0, 5)) + event(marker.slice(5) + proposal) +
+      event(null, 'stop') + 'data: [DONE]\n\n'
+    const deltas: string[] = []
+    const result = await consumeAgentStream(context, deepSeekEvents(source(raw)), text => deltas.push(text))
+    expect(deltas).toEqual(['第一段', '第二段'])
+    expect(result).toMatchObject({ ok: true, text: '第一段第二段', edit: { commands: [{ id: 'incoming' }, { id: 'main' }] } })
+  })
+
+  it('在线建议仍不能改只读标记，前面的合法修改也丢弃', async () => {
+    const raw = event('预览' + marker + JSON.stringify({ kind: 'style', updates: [change('o1'), change('o3')] })) +
+      event(null, 'stop') + 'data: [DONE]\n\n'
+    await expect(consumeAgentStream(context, deepSeekEvents(source(raw)), () => undefined)).resolves.toEqual({ ok: false, code: 'out-of-scope' })
+  })
+
+  it.each([
+    event('说明' + marker + proposal) + event(null, 'length') + 'data: [DONE]\n\n',
+    event('说明' + marker + proposal) + event(null, 'stop'),
+    event('说明' + marker + proposal) + 'data: [DONE]\n\n',
+    event('说明' + marker + '{') + event(null, 'stop') + 'data: [DONE]\n\n',
+    event('说明' + marker + proposal) + event(null, 'stop') + 'data: [DONE]\n\n' + event('意外尾部'),
+  ])('截断、非正常结束或无效 JSON 不返回可写建议 %#', async raw => {
+    await expect(consumeAgentStream(context, deepSeekEvents(source(raw)), () => undefined)).resolves.toMatchObject({ ok: false })
+  })
+})

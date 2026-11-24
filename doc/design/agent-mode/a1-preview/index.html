@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>文档矢量画布 · Agent Mode 设计预览</title>
+  <style>
+    * { box-sizing: border-box; }
+    :root {
+      color-scheme: light;
+      font: 14px/1.5 system-ui, 'Microsoft YaHei', sans-serif;
+      --surface: #fcfaf7; --paper: #fffdf9; --ink: #2b303a; --muted: #555c68;
+      --line: #ded8d2; --subtle: #f2efeb; --work: #f2ede8; --sheet-line: #c9c5bf;
+      --accent: #355985; --accent-bg: #e7edf5; --accent-line: #aabacf; --on-accent: #fff;
+      --blue: #195cba; --arrow: #424e69; --trace: #98612b; --trace-bg: #f9ecda;
+      --node: #edf1f5; --node-line: #aab9cb;
+      --wash: radial-gradient(ellipse at 0 10%, #edc2ae9e, transparent 56%), radial-gradient(ellipse at 100% 100%, #add3d88a, transparent 55%);
+      --shadow: 0 4px 12px #3d30231c, 0 16px 38px #3d302318;
+    }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --surface: #222122; --paper: #29282a; --ink: #eeebe7; --muted: #bdb7b1;
+      --line: #474240; --subtle: #2c292a; --work: #181719; --sheet-line: #575052;
+      --accent: #efc39c; --accent-bg: #392f29; --accent-line: #7e6654; --on-accent: #281c14;
+      --blue: #8abbff; --arrow: #c9d5eb; --trace: #efc38a; --trace-bg: #412e23;
+      --node: #303643; --node-line: #65758c;
+      --wash: none; --shadow: 0 4px 14px #0005, 0 16px 38px #0003;
+    }
+    body { margin: 0; background: var(--surface); color: var(--ink); }
+    button, textarea { color: inherit; font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: default; opacity: .58; }
+    [hidden] { display: none !important; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    h1, h2, h3, p { margin: 0; }
+    svg.icon { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linejoin: round; stroke-linecap: round; }
+    .preview-bar, .brand, .agent-title, .subhead, .tools, .footer, .actions, .chip, .composer-actions { display: flex; align-items: center; }
+    .preview-bar { min-height: 43px; padding: 6px 16px; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; border-bottom: 1px solid var(--line); background: var(--subtle); }
+    .subhead { gap: 8px; flex-wrap: wrap; font-size: 12px; }
+    .subhead span:not(.badge) { color: var(--muted); }
+    .badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border: 1px solid var(--line); border-radius: 5px; color: var(--muted); font-size: 11px; white-space: nowrap; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 31px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); white-space: nowrap; }
+    .btn:not(:disabled):hover, .object:hover { background: var(--accent-bg); }
+    .btn.primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 650; }
+    .btn.primary:not(:disabled):hover { filter: brightness(.92); background: var(--accent); }
+    .btn.small { min-height: 27px; font-size: 12px; }
+    .btn[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-bg); color: var(--accent); }
+    .preview-bar .actions { gap: 5px; flex-wrap: wrap; }
+    .shell { display: flex; flex-direction: column; min-height: 650px; height: 100dvh; }
+    .editor { display: grid; grid-template-columns: 204px minmax(0, 1fr); flex: 1; min-height: 0; }
+    .sidebar { min-width: 0; border-right: 1px solid var(--line); }
+    .brand { gap: 8px; padding: 12px; border-bottom: 1px solid var(--line); font-size: 14px; font-weight: 680; }
+    .brand .icon, .agent-mark { color: var(--accent); }
+    .side-section { padding: 15px 12px; border-bottom: 1px solid var(--line); }
+    .side-section .label { color: var(--muted); font-size: 12px; }
+    .file-title { display: block; margin: 2px 0 9px; font-size: 16px; }
+    .side-section .actions { gap: 5px; }
+    .side-objects { display: grid; gap: 5px; margin-top: 8px; }
+    .object { display: flex; align-items: center; gap: 8px; min-height: 33px; padding: 5px 9px; border: 1px solid transparent; border-radius: 6px; color: var(--muted); background: transparent; text-align: left; }
+    .object[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-bg); color: var(--accent); }
+    .object span { margin-left: auto; font-size: 11px; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; min-height: 0; min-width: 0; }
+    .desk { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-height: 0; padding: 12px; background: var(--work) var(--wash); }
+    .desk[data-open="true"] { grid-template-columns: minmax(0, 1fr) minmax(316px, 354px); }
+    .stage { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; min-width: 0; min-height: 0; }
+    .tools { justify-content: center; flex-wrap: wrap; justify-self: center; gap: 5px; padding: 5px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); }
+    .tools .btn { min-height: 27px; padding-inline: 6px; font-size: 12px; }
+    .tool-divider { height: 18px; width: 1px; margin-inline: 2px; background: var(--line); }
+    .sheet { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; min-width: 0; margin: 0; border: 1px solid var(--sheet-line); border-radius: 5px; background: var(--paper); overflow: hidden; }
+    .sheet-header { display: flex; align-items: start; justify-content: space-between; gap: 2px 8px; padding: 16px 16px 0; min-width: 0; }
+    .sheet-header .badge { margin-top: 4px; }
+    .eyebrow { color: var(--accent); font-size: 10px; font-weight: 700; letter-spacing: .10em; }
+    .sheet h1 { margin-top: 3px; font-size: clamp(17px, 2vw, 26px); line-height: 1.24; font-weight: 710; }
+    .sheet-header .subtitle { margin-top: 3px; font-size: 12px; color: var(--muted); }
+    .diagram-space { position: relative; min-height: 0; min-width: 0; }
+    .diagram { position: absolute; inset: 0; margin: auto; width: min(calc(100% - 16px), 610px); height: calc(100% - 8px); max-height: 470px; overflow: hidden; }
+    .diagram text { fill: var(--ink); font: 650 15px system-ui, 'Microsoft YaHei', sans-serif; pointer-events: none; }
+    .diagram .node { fill: var(--node); stroke: var(--node-line); stroke-width: 1; }
+    .diagram .secondary { fill: var(--paper); stroke-dasharray: 4 3; }
+    .diagram .hit { fill: transparent; stroke: transparent; stroke-width: 1.5; }
+    .diagram .arrow { cursor: pointer; outline: none; }
+    .diagram .arrow:hover .hit, .diagram .arrow[aria-pressed="true"] .hit { fill: var(--accent-bg); stroke: var(--accent-line); }
+    .diagram .arrow:focus-visible .hit { stroke: var(--accent); stroke-width: 2; }
+    .diagram .arrow.is-reference .hit, .diagram .arrow.is-located .hit { fill: var(--trace-bg); stroke: var(--trace); stroke-dasharray: 4 3; }
+    .diagram .shaft, .diagram .tip { fill: none; stroke: var(--arrow); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+    .diagram .arrow.is-blue :is(.shaft, .tip) { stroke: var(--blue); }
+    .diagram .arrow.is-blue .shaft { stroke-dasharray: 7 5; }
+    .diagram .number { fill: var(--muted); font: 650 12px system-ui, sans-serif; }
+    .sheet-foot { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; min-height: 41px; padding: 6px 13px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+    .sheet-foot .indicator { color: var(--trace); font-weight: 650; }
+    .sheet-foot .page-controls { display: flex; gap: 4px; }
+    .footer { justify-content: space-between; gap: 6px; padding: 6px 14px; min-height: 34px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+    .footer span:first-child { color: var(--ink); }
+    .launcher { position: absolute; right: 25px; bottom: 68px; display: flex; align-items: center; gap: 8px; padding: 10px 15px; border: 1px solid var(--accent-line); border-radius: 999px; background: var(--surface); color: var(--accent); font-weight: 700; box-shadow: var(--shadow); }
+    .launcher:hover { background: var(--accent-bg); }
+    .agent { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; min-width: 0; border: 1px solid var(--accent-line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
+    .agent-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px; border-bottom: 1px solid var(--line); }
+    .agent-title { gap: 9px; }
+    .agent-title h2 { font-size: 16px; line-height: 1.2; }
+    .agent-title p { margin-top: 3px; color: var(--muted); font-size: 11px; }
+    .agent-mark { display: grid; place-items: center; width: 33px; height: 33px; flex: none; border: 1px solid var(--accent-line); border-radius: 9px; background: var(--accent-bg); }
+    .agent-header .actions { gap: 6px; }
+    .icon-only { padding-inline: 6px; }
+    .transcript { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px; }
+    .intro { padding: 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); }
+    .intro b { display: block; margin-bottom: 4px; }
+    .intro p { color: var(--muted); font-size: 12px; }
+    .intro .btn { margin-top: 8px; }
+    .message { display: grid; gap: 5px; margin-bottom: 12px; overflow-wrap: anywhere; }
+    .message:last-child { margin-bottom: 0; }
+    .message .who { color: var(--muted); font-size: 11px; font-weight: 650; }
+    .message .bubble { display: grid; justify-items: start; gap: 7px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); }
+    .message.user .bubble { border-color: var(--accent-line); background: var(--accent-bg); }
+    .chip { justify-content: center; gap: 5px; min-height: 25px; padding: 2px 7px; border: 1px solid var(--accent-line); border-radius: 5px; background: var(--paper); color: var(--accent); font-size: 11px; text-align: left; }
+    button.chip:hover { background: var(--accent-bg); text-decoration: underline; }
+    .proposal { display: grid; gap: 6px; }
+    .proposal-status { color: var(--trace); font-size: 12px; font-weight: 650; }
+    .proposal ul { display: grid; gap: 3px; list-style: none; margin: 0; padding: 0; color: var(--muted); font-size: 12px; }
+    .proposal li b { color: var(--ink); font-weight: 600; }
+    .proposal .actions { flex-wrap: wrap; gap: 6px; }
+    .composer { min-width: 0; display: grid; gap: 7px; padding: 10px 12px; border-top: 1px solid var(--line); }
+    .composer-actions { justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+    .composer textarea { display: block; width: 100%; min-height: 47px; resize: vertical; max-height: 140px; padding: 6px 8px; border: 1px solid var(--accent-line); border-radius: 7px; background: var(--paper); }
+    .composer textarea::placeholder { color: var(--muted); }
+    .composer-note { color: var(--muted); font-size: 11px; }
+    .draft { display: grid; gap: 4px; max-height: 105px; overflow: auto; }
+    .draft-row, .interaction { display: flex; align-items: start; gap: 5px; min-width: 0; }
+    .draft-row > span, .interaction > span { min-width: 0; overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }
+    .draft-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .draft .btn { margin-left: auto; border-color: transparent; min-height: 24px; }
+    .quick-dialog { position: fixed; z-index: 2; width: min(318px, calc(100vw - 20px)); padding: 11px; border: 1px solid var(--accent-line); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); }
+    .quick-dialog h2 { font-size: 15px; }
+    .quick-dialog p { margin: 3px 0 6px; color: var(--muted); font-size: 12px; }
+    .quick-dialog textarea { width: 100%; min-height: 60px; resize: none; padding: 6px; border: 1px solid var(--accent-line); border-radius: 6px; background: var(--paper); }
+    .quick-dialog .actions { margin-top: 7px; justify-content: end; flex-wrap: wrap; gap: 5px; }
+    .feedback { color: var(--trace); font-weight: 600; font-size: 11px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    @media (max-width: 1040px) { .editor { grid-template-columns: 165px minmax(0, 1fr); } }
+    @media (max-width: 900px) {
+      .editor { grid-template-columns: minmax(0, 1fr); }
+      .sidebar { display: none; }
+    }
+    @media (max-width: 650px) {
+      .desk { padding: 7px; gap: 7px; }
+      .desk[data-open="true"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(215px, .85fr) minmax(325px, 1.15fr); }
+      .stage { gap: 5px; }
+      .sheet-header { padding: 7px 9px 0; }
+      .sheet-header .subtitle, .footer .folio { display: none; }
+      .sheet-foot { min-height: 31px; padding: 3px 6px; font-size: 11px; }
+      .sheet-foot .btn { min-height: 23px; padding: 1px 5px; }
+      .agent-header { padding: 8px; }
+      .transcript, .composer { padding: 8px; }
+      .footer { padding: 4px 8px; }
+      .preview-bar { padding: 5px 8px; }
+      .preview-bar .secondary-label { display: none; }
+      .launcher { right: 14px; bottom: 60px; }
+    }
+  </style>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-agent" viewBox="0 0 24 24"><path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3zM19 4v4m-2-2h4"/></symbol>
+    <symbol id="i-frame" viewBox="0 0 24 24"><path d="M8 4H4v4m12-4h4v4m0 8v4h-4m-8 0H4v-4"/><path d="M8.5 8.5h7v7h-7z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="m4 11 16-7-7 16-2-7-7-2zM11 13l9-9"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-5-5 5 5-5 5"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-2"/></symbol>
+  </svg>
+  <div class="shell">
+    <header class="preview-bar" aria-label="预览辅助工具">
+      <div class="subhead"><span class="badge">A1.0</span><strong>独立设计预览</strong><span class="secondary-label">只演示界面 · 不读写项目</span></div>
+      <div class="actions">
+        <button class="btn small" id="sample" type="button">选中示例箭头</button>
+        <button class="btn small" id="theme" type="button" aria-pressed="false">暗色</button>
+        <button class="btn small" id="reset" type="button">重置</button>
+      </div>
+    </header>
+    <main class="editor">
+      <aside class="sidebar" aria-label="项目侧栏示意">
+        <div class="brand"><svg class="icon" aria-hidden="true"><use href="#i-frame"/></svg>文档矢量画布</div>
+        <div class="side-section">
+          <span class="label">演示项目 · 2 页</span><strong class="file-title">手稿流程示例</strong>
+          <div class="actions"><button class="btn small" type="button" disabled>打开项目</button><button class="btn small" type="button" disabled>保存项目</button></div>
+        </div>
+        <div class="side-section">
+          <span class="label">当前页图元 · Shift 多选</span>
+          <div class="side-objects">
+            <button class="object" type="button" data-arrow="a" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg>箭头 1<span>01</span></button>
+            <button class="object" type="button" data-arrow="b" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg>箭头 2<span>02</span></button>
+            <button class="object" type="button" data-arrow="c" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg>箭头 3<span>03</span></button>
+          </div>
+        </div>
+      </aside>
+      <section class="workspace" aria-label="画布工作区">
+        <div class="desk" id="desk" data-open="false">
+          <div class="stage">
+            <div class="tools" role="group" aria-label="画布工具示意">
+              <button class="btn" type="button" aria-pressed="true" disabled>选择</button>
+              <button class="btn" type="button" disabled>形状</button><button class="btn" type="button" disabled>连线</button><button class="btn" type="button" disabled>文字</button>
+              <span class="tool-divider" aria-hidden="true"></span>
+              <button class="btn" id="undo" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>撤销</button>
+            </div>
+            <figure class="sheet" aria-label="原创演示画布">
+              <div class="sheet-header"><div><div class="eyebrow" id="sheet-number">DEMO / 01</div><h1 id="sheet-title">阅读笔记：帧采样</h1><p class="subtitle">点击箭头选中，按住 Shift 可多选；右键已选箭头与 Agent 交流。</p></div><span class="badge">小样 · 可编辑层</span></div>
+              <div class="diagram-space">
+                <svg class="diagram" viewBox="0 0 460 238" aria-label="三条箭头流程图">
+                  <rect class="node" x="22" y="55" width="105" height="55" rx="7"/>
+                  <rect class="node" x="177" y="55" width="105" height="55" rx="7"/>
+                  <rect class="node" x="332" y="55" width="105" height="55" rx="7"/>
+                  <rect class="node secondary" x="177" y="177" width="105" height="44" rx="7"/>
+                  <text x="74" y="88" text-anchor="middle" id="node-in">原始帧</text><text x="229" y="88" text-anchor="middle" id="node-mid">选取代表帧</text><text x="384" y="88" text-anchor="middle" id="node-out">输出摘要</text>
+                  <text x="229" y="203" text-anchor="middle" id="node-note">记录预算</text>
+                  <g class="arrow" role="button" tabindex="0" data-arrow="a" aria-label="箭头 1" aria-pressed="false">
+                    <rect class="hit" x="127" y="61" width="50" height="44" rx="5"/><path class="shaft" d="M130 83H172"/><path class="tip" d="m166 77 6 6-6 6"/><text class="number" x="150" y="73" text-anchor="middle">1</text>
+                  </g>
+                  <g class="arrow" role="button" tabindex="0" data-arrow="b" aria-label="箭头 2" aria-pressed="false">
+                    <rect class="hit" x="282" y="61" width="50" height="44" rx="5"/><path class="shaft" d="M285 83H327"/><path class="tip" d="m321 77 6 6-6 6"/><text class="number" x="305" y="73" text-anchor="middle">2</text>
+                  </g>
+                  <g class="arrow" role="button" tabindex="0" data-arrow="c" aria-label="箭头 3" aria-pressed="false">
+                    <rect class="hit" x="206" y="110" width="47" height="67" rx="6"/><path class="shaft" d="M229 113V172"/><path class="tip" d="m223 166 6 6 6-6"/><text class="number" x="244" y="145" text-anchor="middle">3</text>
+                  </g>
+                </svg>
+              </div>
+              <figcaption class="sheet-foot"><span id="canvas-state" class="indicator" role="status"></span><span class="page-controls" aria-label="演示页面"><button class="btn small" type="button" data-page="1" aria-pressed="true">第 1 页</button><button class="btn small" type="button" data-page="2" aria-pressed="false">第 2 页</button></span></figcaption>
+            </figure>
+          </div>
+          <button class="launcher" type="button" id="launcher" aria-controls="agent" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-agent"/></svg>Agent</button>
+          <section class="agent" id="agent" aria-labelledby="agent-title" hidden>
+            <header class="agent-header">
+              <div class="agent-title"><div class="agent-mark"><svg class="icon" aria-hidden="true"><use href="#i-agent"/></svg></div><div><h2 id="agent-title">画布 Agent</h2><p>你决定引用什么、保留什么</p></div></div>
+              <div class="actions"><span class="badge">本地模拟</span><button id="close" class="btn small icon-only" type="button" aria-label="关闭 Agent"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+            </header>
+            <div class="transcript" id="transcript" role="log" aria-label="对话记录">
+              <div class="intro" id="intro"><b>直接对选中的图元说话</b><p>右键已选箭头，在画布上输入并确认。一回交互一个标记，可以做几回再一起发送。也可以在下面直接提问。</p></div>
+            </div>
+            <form class="composer" id="composer">
+              <div class="draft" id="draft" aria-label="待发送的画布交互" hidden></div>
+              <p class="feedback" id="feedback" role="status" hidden></p>
+              <label class="sr-only" for="prompt">给 Agent 的指令</label>
+              <textarea id="prompt" rows="2" maxlength="1000" placeholder="直接提问，或补充本次消息"></textarea>
+              <div class="composer-actions">
+                <span class="composer-note" id="composer-note">右键已选图元可就地输入。本页不会联网。</span>
+                <button class="btn small primary" id="send" type="submit" disabled><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg>发送</button>
+              </div>
+            </form>
+          </section>
+        </div>
+        <footer class="footer"><span id="selection-status" role="status">未选中图元</span><span class="folio">个人工作区 · Agent 不主动修改画布</span></footer>
+      </section>
+    </main>
+  </div>
+  <form class="quick-dialog" id="quick" role="dialog" aria-labelledby="quick-title" hidden>
+    <h2 id="quick-title">和 Agent 聊聊这个选区</h2>
+    <p id="quick-scope"></p>
+    <label class="sr-only" for="quick-input">本次画布交互内容</label>
+    <textarea id="quick-input" rows="2" maxlength="1000" placeholder="例如：改成蓝色虚线"></textarea>
+    <div class="actions">
+      <button class="btn small" id="quick-example" type="button">填入示例</button>
+      <button class="btn small" id="quick-cancel" type="button">取消</button>
+      <button class="btn small primary" id="quick-confirm" type="submit" disabled>确认</button>
+    </div>
+  </form>
+  <script>
+    // All data below belongs to this disposable design demo, not the application or a model.
+    const el = id => document.getElementById(id)
+    const arrows = [...document.querySelectorAll('[data-arrow]')]
+    const pages = [...document.querySelectorAll('[data-page]')]
+    const name = { a: '箭头 1', b: '箭头 2', c: '箭头 3' }
+    const demo = '把这两条改成蓝色虚线'
+    const initial = () => ({ open: false, page: 1, selected: [], quick: null, drafts: [], sequence: 0, located: null, notice: '',
+      proposal: null, applied: { 1: [], 2: [] }, history: [], hasMessages: false })
+    let state = initial()
+    const composing = new Set()
+
+    const label = scope => `第 ${scope.page} 页 · ${scope.ids.length} 个箭头`
+    const capture = () => ({ page: state.page, ids: [...state.selected] })
+
+    function render() {
+      el('desk').dataset.open = String(state.open)
+      el('launcher').hidden = state.open
+      el('launcher').setAttribute('aria-expanded', String(state.open))
+      el('agent').hidden = !state.open
+      const reference = state.quick?.scope
+      for (const row of arrows) {
+        const id = row.dataset.arrow
+        row.setAttribute('aria-pressed', String(state.selected.includes(id)))
+        row.classList.toggle('is-reference', !!reference?.ids.includes(id))
+        row.classList.toggle('is-located', !!state.located?.ids.includes(id))
+        row.classList.toggle('is-blue', state.applied[state.page].includes(id) || !!state.proposal?.ids.includes(id))
+      }
+      for (const button of pages) button.setAttribute('aria-pressed', String(Number(button.dataset.page) === state.page))
+      el('sheet-number').textContent = `DEMO / 0${state.page}`
+      const labels = state.page === 1 ? ['阅读笔记：帧采样', '原始帧', '选取代表帧', '输出摘要', '记录预算']
+        : ['阅读笔记：结果校对', '初稿', '复查细节', '输出定稿', '记录意见']
+      for (const [index, id] of ['sheet-title', 'node-in', 'node-mid', 'node-out', 'node-note'].entries()) el(id).textContent = labels[index]
+      el('canvas-state').textContent = state.proposal ? 'Agent 预览 · 尚未应用' : state.located ? '已定位引用 · 仅高亮' :
+        reference ? '正在填写画布交互' : state.applied[state.page].length ? '已保留 · 可撤销' : '原创演示画布'
+      el('selection-status').textContent = state.selected.length ? `已选中 ${state.selected.length} 个箭头` : '未选中图元'
+      el('undo').disabled = !state.history.length
+      el('quick').hidden = !state.quick
+      el('quick-confirm').disabled = !el('quick-input').value.trim() || composing.has('quick-input')
+      el('draft').hidden = !state.drafts.length
+      el('feedback').hidden = !state.notice
+      el('feedback').textContent = state.notice
+      el('send').disabled = (!el('prompt').value.trim() && !state.drafts.length) || !!state.quick || composing.has('prompt')
+      el('composer-note').textContent = state.drafts.length ? `${state.drafts.length} 次交互待发送 · 本页不会联网` : '右键已选图元可就地输入。本页不会联网。'
+      el('intro').hidden = state.hasMessages
+    }
+
+    function finishProposal(status) {
+      if (!state.proposal) return
+      const { card } = state.proposal
+      card.querySelector('.proposal-status').textContent = status
+      card.querySelector('.actions').hidden = true
+      state.proposal = null
+    }
+
+    function closeQuick(returnFocus = false) {
+      const target = state.quick?.target
+      state.quick = null
+      el('quick-input').value = ''
+      composing.delete('quick-input')
+      if (returnFocus) target?.focus({ preventScroll: true })
+    }
+
+    function invalidate(reason, clearDrafts = false) {
+      if (state.proposal || state.quick || (clearDrafts && state.drafts.length)) state.notice = reason
+      else state.notice = ''
+      finishProposal('建议已失效 · 不应用')
+      closeQuick()
+      state.located = null
+      if (clearDrafts) { state.drafts = []; drawDrafts() }
+    }
+
+    function select(ids) {
+      if (ids.length === state.selected.length && ids.every(id => state.selected.includes(id))) return
+      invalidate('选区已变化，旧建议不能保留。')
+      state.selected = ids
+      render()
+    }
+
+    function selectArrow(id, extend) {
+      const next = new Set(extend ? state.selected : [])
+      if (extend && next.has(id)) next.delete(id)
+      else next.add(id)
+      select([...next].sort())
+    }
+
+    function setPage(page) {
+      if (page === state.page) return
+      invalidate('页面已变化，已清除该页待发送的交互或旧建议。', true)
+      state.page = page
+      state.selected = []
+      render()
+    }
+
+    function locate(scope) {
+      setPage(scope.page)
+      state.located = scope
+      render()
+    }
+
+    function chip(item) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'chip'
+      button.textContent = `交互 ${item.number} · ${label(item.scope)}`
+      button.title = '点击定位到这次交互'
+      button.addEventListener('click', () => locate(item.scope))
+      return button
+    }
+
+    function drawDrafts() {
+      el('draft').replaceChildren(...state.drafts.map(item => {
+        const row = document.createElement('div')
+        row.className = 'draft-row'
+        const text = document.createElement('span')
+        text.textContent = text.title = item.text
+        const remove = document.createElement('button')
+        remove.type = 'button'
+        remove.className = 'btn small'
+        remove.textContent = '移除'
+        remove.setAttribute('aria-label', `移除交互 ${item.number}`)
+        remove.addEventListener('click', () => {
+          state.drafts = state.drafts.filter(entry => entry !== item)
+          drawDrafts()
+          render()
+          el('prompt').focus({ preventScroll: true })
+        })
+        row.append(chip(item), text, remove)
+        return row
+      }))
+      el('draft').scrollTop = el('draft').scrollHeight
+    }
+
+    function openQuick(target, x, y) {
+      if (state.drafts.length >= 4) {
+        state.notice = '本次最多附带 4 个交互。请先发送或移除一个。'
+        render()
+        return
+      }
+      closeQuick()
+      state.quick = { scope: capture(), target }
+      state.notice = ''
+      const scope = state.quick.scope
+      el('quick-scope').textContent = `${label(scope)}：${scope.ids.map(id => name[id]).join('、')}`
+      render()
+      const dialog = el('quick')
+      dialog.style.left = `${Math.max(10, Math.min(x + 8, innerWidth - dialog.offsetWidth - 10))}px`
+      dialog.style.top = `${Math.max(10, Math.min(y + 8, innerHeight - dialog.offsetHeight - 10))}px`
+      el('quick-input').focus({ preventScroll: true })
+    }
+
+    function addMessage(by, text, items = []) {
+      const row = document.createElement('article')
+      row.className = by === 'user' ? 'message user' : 'message'
+      const who = document.createElement('span')
+      who.className = 'who'
+      who.textContent = by === 'user' ? '你' : 'Agent · 本地模拟'
+      const bubble = document.createElement('div')
+      bubble.className = 'bubble'
+      for (const item of items) {
+        const interaction = document.createElement('div')
+        interaction.className = 'interaction'
+        const detail = document.createElement('span')
+        detail.textContent = item.text
+        interaction.append(chip(item), detail)
+        bubble.append(interaction)
+      }
+      if (text) {
+        const body = document.createElement('p')
+        body.textContent = text
+        bubble.append(body)
+      }
+      row.append(who, bubble)
+      el('transcript').append(row)
+      state.hasMessages = true
+      return bubble
+    }
+
+    function propose(scope) {
+      const ids = scope.ids.filter(id => !state.applied[scope.page].includes(id))
+      if (!ids.length) {
+        addMessage('agent', '引用的箭头已经是蓝色虚线，没有要应用的变化。')
+        return
+      }
+      const bubble = addMessage('agent', '只预览明确要求改动的箭头，其他箭头保持原样。')
+      const card = document.createElement('div')
+      card.className = 'proposal'
+      const summary = document.createElement('p')
+      summary.className = 'proposal-status'
+      summary.textContent = '画布预览 · 尚未应用'
+      const changes = document.createElement('ul')
+      for (const id of ids) {
+        const item = document.createElement('li')
+        const title = document.createElement('b')
+        title.textContent = name[id]
+        item.append(title, '　灰蓝实线 → 蓝色虚线')
+        changes.append(item)
+      }
+      const actions = document.createElement('div')
+      actions.className = 'actions'
+      for (const keep of [true, false]) {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.textContent = keep ? '保留' : '不保留'
+        button.className = `btn small${keep ? ' primary' : ''}`
+        button.addEventListener('click', () => {
+          if (state.proposal?.card !== card) return
+          if (keep) {
+            state.history.push({ page: scope.page, previous: [...state.applied[scope.page]] })
+            state.applied[scope.page].push(...ids)
+          }
+          finishProposal(keep ? '已保留 · 可用画布撤销' : '未保留 · 原图未改动')
+          render()
+          el('prompt').focus({ preventScroll: true })
+        })
+        actions.append(button)
+      }
+      card.append(summary, changes, actions)
+      bubble.append(card)
+      state.proposal = { ids, card }
+    }
+
+    for (const row of arrows) {
+      row.addEventListener('click', event => selectArrow(row.dataset.arrow, event.shiftKey))
+      row.addEventListener('contextmenu', event => {
+        if (!state.selected.includes(row.dataset.arrow)) return
+        event.preventDefault()
+        openQuick(row, event.clientX, event.clientY)
+      })
+      row.addEventListener('keydown', event => {
+        if (!((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu') || !state.selected.includes(row.dataset.arrow)) return
+        event.preventDefault()
+        const rect = row.getBoundingClientRect()
+        openQuick(row, rect.right, rect.top)
+      })
+      if (row.tagName.toLowerCase() === 'g') row.addEventListener('keydown', event => {
+        if (!['Enter', ' '].includes(event.key)) return
+        event.preventDefault()
+        selectArrow(row.dataset.arrow, event.shiftKey)
+      })
+    }
+    for (const page of pages) page.addEventListener('click', () => setPage(Number(page.dataset.page)))
+    el('launcher').addEventListener('click', () => { state.open = true; render(); el('prompt').focus({ preventScroll: true }) })
+    el('close').addEventListener('click', () => {
+      invalidate('', true)
+      state.open = false
+      el('prompt').value = ''
+      render()
+      el('launcher').focus({ preventScroll: true })
+    })
+    el('agent').addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !event.isComposing && !composing.size) { event.preventDefault(); el('close').click() }
+    })
+    el('quick-cancel').addEventListener('click', () => { closeQuick(true); render() })
+    el('quick').addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !event.isComposing && !composing.size) { event.preventDefault(); el('quick-cancel').click() }
+    })
+    el('quick-example').addEventListener('click', () => { el('quick-input').value = demo; render(); el('quick-input').focus() })
+    el('quick').addEventListener('submit', event => {
+      event.preventDefault()
+      const text = el('quick-input').value.trim()
+      if (!state.quick || !text || composing.has('quick-input')) return
+      state.drafts.push({ number: ++state.sequence, scope: state.quick.scope, text })
+      closeQuick()
+      state.open = true
+      state.notice = ''
+      drawDrafts()
+      render()
+      el('prompt').focus({ preventScroll: true })
+    })
+    for (const id of ['quick-input', 'prompt']) {
+      el(id).addEventListener('input', render)
+      el(id).addEventListener('compositionstart', () => { composing.add(id); render() })
+      el(id).addEventListener('compositionend', () => { composing.delete(id); render() })
+    }
+    el('composer').addEventListener('submit', event => {
+      event.preventDefault()
+      const text = el('prompt').value.trim()
+      if ((!text && !state.drafts.length) || state.quick || composing.has('prompt')) return
+      const items = state.drafts
+      invalidate('', true)
+      addMessage('user', text, items)
+      const edits = items.filter(item => [demo, '改成蓝色虚线'].includes(item.text))
+      if (edits.length) {
+        propose({ page: state.page, ids: [...new Set(edits.flatMap(item => item.scope.ids))] })
+        if (items.length > edits.length) addMessage('agent', '其余交互保留为问题或备注，不纳入这次改图。')
+      } else if (!items.length && text.includes('蓝色虚线')) {
+        addMessage('agent', '先选中要修改的箭头，在箭头上右键输入要怎么改。')
+      } else {
+        addMessage('agent', '这里是固定的文字回复示例，不修改画布。要试改图，可右键已选箭头输入「改成蓝色虚线」。')
+      }
+      el('prompt').value = ''
+      render()
+      el('transcript').scrollTop = el('transcript').scrollHeight
+      el('prompt').focus({ preventScroll: true })
+    })
+    el('sample').addEventListener('click', () => select(['a', 'b']))
+    el('undo').addEventListener('click', () => {
+      const step = state.history.pop()
+      if (!step) return
+      invalidate('画布状态已变化，已清除待发送的交互或旧建议。', true)
+      setPage(step.page)
+      state.applied[step.page] = step.previous
+      render()
+    })
+    el('theme').addEventListener('click', () => {
+      const dark = document.documentElement.dataset.theme !== 'dark'
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+      el('theme').setAttribute('aria-pressed', String(dark))
+      el('theme').textContent = dark ? '亮色' : '暗色'
+    })
+    el('reset').addEventListener('click', () => {
+      state = initial()
+      composing.clear()
+      el('quick-input').value = ''
+      drawDrafts()
+      el('transcript').querySelectorAll('.message').forEach(message => message.remove())
+      el('prompt').value = ''
+      render()
+    })
+    render()
+  </script>
+</body>
+</html>

@@ -1,4 +1,7 @@
 const paths = {
+  agent: 'M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3zM19 4v4m-2-2h4',
+  close: 'm6 6 12 12M18 6 6 18',
+  send: 'm4 11 16-7-7 16-2-7-7-2zM11 13l9-9',
   image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 8h1',
   logo: 'M4 4h16v16H4z M8 15l4-6 4 6M9.5 13h5',
   sidebar: 'M3 5h18v14H3z M9 5v14m7-10-3 3 3 3',

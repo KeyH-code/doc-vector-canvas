@@ -1,4 +1,5 @@
 import { ActiveSelection, Canvas, Ellipse, IText, Path, Point, Polygon, Polyline, Rect, util, type FabricObject, type Transform } from 'fabric'
+import type { AgentPreview } from '../agent/editProposal'
 import type { ObjectChanges, SceneCommand } from '../core/commands'
 import { atLocal, bindingKey, connectionResolver, connectorForDisplay, endpointGeometry, ends, hasBinding, indexObjects, isConnector, resolveEndpoints, segmentGeometry, snapToBoundary,
   type Endpoint, type EndpointBinding, type Endpoints } from '../core/connections'
@@ -23,6 +24,16 @@ const textStyle = { fontFamily: 'Microsoft YaHei, sans-serif', fontSize: 34, col
 const endpointRadius = 8
 type EndpointDrag = { id: number; end: Endpoint; line: LineObject; initial: Endpoints; origin: ScenePoint;
   preview: Endpoints; binding?: EndpointBinding; moved: boolean }
+
+// Paint candidate views at the original stacking positions, never as canvas members or hit targets.
+class PreviewCanvas extends Canvas {
+  readonly agentViews = new Map<FabricObject, FabricObject>()
+
+  override _renderObjects(ctx: CanvasRenderingContext2D, objects: FabricObject[]) {
+    super._renderObjects(ctx, ctx === this.getContext() && this.agentViews.size
+      ? objects.map(object => this.agentViews.get(object) ?? object) : objects)
+  }
+}
 
 function selectionDelta(target: FabricObject, transform: Transform) {
   return { x: target.left - transform.original.left, y: target.top - transform.original.top }
@@ -66,7 +77,7 @@ function shapeFromGesture(id: string, type: DrawTool, points: readonly ScenePoin
 }
 
 export class FabricSurface {
-  private readonly canvas: Canvas
+  private readonly canvas: PreviewCanvas
   private readonly resize: ResizeObserver
   private readonly listeners = new AbortController()
   private viewport?: Viewport
@@ -102,17 +113,20 @@ export class FabricSurface {
   private syncing = false
   private activePointer?: number
   private idleWaiters: (() => void)[] = []
+  private agentHighlighted: readonly string[] = []
 
   constructor(element: HTMLCanvasElement, host: HTMLElement, private readonly events: {
     commit: (commands: readonly SceneCommand[]) => void
     selection: (ids: string[]) => void
     tool: (tool: Tool) => void
     editing: (editing: boolean) => void
+    manualEdit: () => void
+    agentContext: (x: number, y: number, trigger: HTMLElement) => void
     zoom: (zoom: number) => void
     continuing: (state?: Continuation) => void
   }) {
-    const canvas = this.canvas = new Canvas(element, { enablePointerEvents: true, selection: true, selectionKey: 'shiftKey', uniScaleKey: null,
-      preserveObjectStacking: true, targetFindTolerance: 7 })
+    const canvas = this.canvas = new PreviewCanvas(element, { enablePointerEvents: true, selection: true, selectionKey: 'shiftKey', uniScaleKey: null,
+      preserveObjectStacking: true, targetFindTolerance: 7, stopContextMenu: false })
     this.resize = new ResizeObserver(([entry]) => {
       const width = Math.floor(entry.contentRect.width)
       const height = Math.floor(entry.contentRect.height)
@@ -125,11 +139,20 @@ export class FabricSurface {
     this.resize.observe(host)
     const layer = canvas.upperCanvasEl
     const signal = this.listeners.signal
+    layer.addEventListener('contextmenu', event => {
+      if (this.tool !== 'select' || this.hand || this.temporaryHand || this.hasPendingEdit()) return
+      const { target } = canvas.searchPossibleTargets(canvas.getObjects(), canvas.getScenePoint(event))
+      const id = target && this.ids.get(target)
+      if (!id || !this.selectedIds().includes(id)) return
+      event.preventDefault()
+      events.agentContext(event.clientX, event.clientY, host)
+    }, { signal })
     layer.addEventListener('pointerdown', event => {
       if (event.isPrimary && event.button === 0) this.activePointer = event.pointerId
       if (this.editing || !event.isPrimary || event.button !== 0) return
       if (!this.hand && !this.temporaryHand) {
         if (this.extension) {
+          events.manualEdit()
           event.preventDefault()
           event.stopImmediatePropagation()
           this.extensionPress = { id: event.pointerId, origin: { x: event.clientX, y: event.clientY }, moved: false }
@@ -137,6 +160,7 @@ export class FabricSurface {
           return
         }
         if (!this.startEndpointDrag(event)) return
+        events.manualEdit()
         event.preventDefault()
         event.stopImmediatePropagation()
         layer.setPointerCapture(event.pointerId)
@@ -212,10 +236,14 @@ export class FabricSurface {
 
     canvas.on('mouse:down', ({ e, scenePoint }) => {
       if ('button' in e && e.button !== 0) return
-      if (this.tool === 'text') this.placingText = true
+      if (this.tool === 'text') {
+        this.placingText = true
+        events.manualEdit()
+      }
       if (this.tool === 'select' || this.tool === 'text' || this.drawing) return
       const start = connectorTool(this.tool) ? this.snapPoint(scenePoint) : undefined
       this.drawing = { id: crypto.randomUUID(), type: this.tool, points: [start?.point ?? scenePoint], startBinding: start?.binding }
+      events.manualEdit()
     })
     canvas.on('mouse:move', ({ scenePoint, viewportPoint }) => {
       if (this.extension && !this.hand && !this.temporaryHand) { this.updateExtension(scenePoint); return }
@@ -271,11 +299,16 @@ export class FabricSurface {
     canvas.on('selection:cleared', notifySelection)
     for (const name of ['object:moving', 'object:scaling', 'object:rotating'] as const) {
       canvas.on(name, ({ target, transform }) => {
+        if (!this.transforming) events.manualEdit()
         this.transforming = true
         this.refreshConnections(target, transform)
       })
     }
-    canvas.on('after:render', ({ ctx }) => { if (ctx === canvas.getContext()) this.drawEndpointIndicators(ctx) })
+    canvas.on('after:render', ({ ctx }) => {
+      if (ctx !== canvas.getContext()) return
+      this.drawAgentHighlight(ctx)
+      this.drawEndpointIndicators(ctx)
+    })
     canvas.on('before:render', ({ ctx }) => {
       if (!this.documentPage || ctx !== canvas.getContext()) return
       const { width, height } = this.documentPage
@@ -364,6 +397,10 @@ export class FabricSurface {
       ? new Promise<void>(resolve => this.idleWaiters.push(resolve)) : undefined
   }
 
+  hasPendingEdit() {
+    return this.activePointer !== undefined || !!(this.editing || this.extension || this.endpointDrag || this.placingText || this.drawing || this.transforming)
+  }
+
   private releasePointer(id = this.activePointer) {
     if (id !== this.activePointer) return
     this.activePointer = undefined
@@ -376,17 +413,64 @@ export class FabricSurface {
   }
 
   fitContent(id?: string) {
-    const page = id === undefined ? this.documentPage : undefined
+    const bounds = this.contentBounds(id === undefined ? undefined : [id])
+    const fit = fitViewport(this.size, bounds)
+    if (fit) this.showViewport(fit)
+    else if (id === undefined) this.resetViewport()
+  }
+
+  private contentBounds(ids?: readonly string[]) {
+    const page = ids === undefined ? this.documentPage : undefined
     let left = page ? 0 : Infinity, top = page ? 0 : Infinity, right = page?.width ?? -Infinity, bottom = page?.height ?? -Infinity
     for (const [objectId, { view }] of this.objects) {
-      if (id !== undefined && objectId !== id) continue
+      if (ids && !ids.includes(objectId)) continue
       const box = view.getBoundingRect()
       left = Math.min(left, box.left); top = Math.min(top, box.top)
       right = Math.max(right, box.left + box.width); bottom = Math.max(bottom, box.top + box.height)
     }
-    const fit = fitViewport(this.size, { left, top, width: right - left, height: bottom - top })
+    return { left, top, width: right - left, height: bottom - top }
+  }
+
+  setAgentHighlight(ids: readonly string[], locate: boolean) {
+    if (!ids.length && !this.agentHighlighted.length) return
+    this.agentHighlighted = ids
+    const fit = locate && ids.length ? fitViewport(this.size, this.contentBounds(ids)) : undefined
     if (fit) this.showViewport(fit)
-    else if (id === undefined) this.resetViewport()
+    else this.canvas.requestRenderAll()
+  }
+
+  private drawAgentHighlight(ctx: CanvasRenderingContext2D) {
+    if (!this.agentHighlighted.length) return
+    ctx.save()
+    ctx.transform(...this.canvas.viewportTransform)
+    const zoom = this.viewport?.zoom ?? 1
+    ctx.strokeStyle = this.accent
+    ctx.lineWidth = 2 / zoom
+    ctx.setLineDash([5 / zoom, 4 / zoom])
+    const pad = 5 / zoom
+    for (const id of this.agentHighlighted) {
+      const box = this.objects.get(id)?.view.getBoundingRect()
+      if (box) ctx.strokeRect(box.left - pad, box.top - pad, box.width + pad * 2, box.height + pad * 2)
+    }
+    ctx.restore()
+  }
+
+  setAgentPreview(preview?: AgentPreview) {
+    const views = this.canvas.agentViews
+    if (!preview && !views.size) return
+    for (const view of views.values()) view.dispose()
+    views.clear()
+    if (preview?.before.objects === this.sceneObjects) {
+      const next = indexObjects(preview.after.objects), resolver = connectionResolver(next)
+      for (const id of [...preview.writtenIds, ...preview.derivedConnectorIds]) {
+        const old = this.objects.get(id)?.view, data = next.get(id)
+        if (!old || !data) continue
+        const projected = makeSceneObject(data)
+        applySceneObject(projected, isConnector(data) ? resolver.display(data) : data)
+        views.set(old, projected)
+      }
+    }
+    this.canvas.requestRenderAll()
   }
 
   private showCursor() {
@@ -908,6 +992,7 @@ export class FabricSurface {
   }
 
   dispose() {
+    this.setAgentPreview()
     for (const resolve of this.idleWaiters.splice(0)) resolve()
     this.listeners.abort()
     this.resize.disconnect()

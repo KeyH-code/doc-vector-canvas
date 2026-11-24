@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { build, defineConfig } from 'vite'
+import { deepSeekDev } from './server/agent/deepSeekDev'
 
 const pdfRoot = fileURLToPath(new URL('./node_modules/pdfjs-dist/', import.meta.url))
 const pdfAssets = '\0virtual:bundled-pdf-assets'
@@ -12,7 +13,7 @@ const pptxFrameSources = new Set(['/src/document/pptxRenderFrame.ts', '/src/docu
 let frameBuild: Promise<string> | undefined
 
 export default defineConfig({
-  plugins: [react(), {
+  plugins: [react(), deepSeekDev(), {
     name: 'isolated-pptx-frame',
     resolveId: id => id === 'virtual:pptx-render-frame' ? pptxFrame : undefined,
     configureServer(server) {

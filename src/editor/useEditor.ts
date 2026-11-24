@@ -1,10 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { streamDeepSeek } from '../agent/deepSeekSource'
+import { createAgentInteraction, type AgentInteractionState, type AgentOnlineReview } from '../agent/interaction'
+import type { AgentInteraction } from '../agent/selectionContext'
 import type { ObjectChanges, SceneCommand } from '../core/commands'
 import { captureSelection, isConnector, offsetCopies } from '../core/connections'
 import { changedPage, isPdfDocument, pageScene, type DocumentCanvas, type PdfSource, type PptxSource } from '../core/document'
 import { redo, submitPage, undo } from '../core/history'
 import { imageAssetBytes, maxProjectImageBytes, type ImageAsset } from '../core/imageAssets'
 import type { CanvasObject, CanvasScene } from '../core/scene'
+import { locateScene } from '../core/sceneGraph'
 import type { PdfReader } from '../document/pdfImport'
 import type { PageReader } from '../document/pageReader'
 import { importPptx, pptxMime, preparePptx } from '../document/pptxImport'
@@ -45,6 +49,7 @@ export function useEditor(theme: 'light' | 'dark') {
   const [continuing, setContinuing] = useState<Continuation>()
   const [zoom, setZoom] = useState(1)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const selectionRef = useRef<readonly string[]>([])
   const [clipboard, setClipboard] = useState<Clipboard>({ objects: [], images: [] })
   const [editing, setEditing] = useState(false)
   const [projectName, setProjectName] = useState(untitled)
@@ -59,9 +64,67 @@ export function useEditor(theme: 'light' | 'dark') {
   const surface = useRef<FabricSurface>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const host = useRef<HTMLDivElement>(null)
+  const [agentState, setAgentState] = useState<AgentInteractionState>({ drafts: [], turns: [] })
+  const [agentAnchor, setAgentAnchor] = useState<{ x: number; y: number; trigger: HTMLElement }>()
+  const [agentLocation, setAgentLocation] = useState<{ pageId: string | null; ids: readonly string[]; missing: number }>()
+  const [agent] = useState(() => createAgentInteraction({ history: session.history,
+    address: { projectId: session.history.scene.id, pageId: null }, projectGeneration: 0, selection: [], blocked: false }, setAgentState))
+
+  function syncAgent() {
+    const { history } = sessionRef.current
+    agent.sync({ history, address: { projectId: history.scene.id, pageId: activePage.current ?? null },
+      projectGeneration: projectGeneration.current, selection: selectionRef.current,
+      blocked: !!(propertyPreview.current || surface.current?.hasPendingEdit()) })
+  }
+
+  function agentAction<T>(action: () => T) {
+    if (exportModalOpen.current) return { ok: false, code: 'editor-busy' } as const
+    syncAgent()
+    return action()
+  }
+
+  function openAgentInput(x: number, y: number, trigger: HTMLElement) {
+    const result = agentAction(agent.beginDraft)
+    if (result.ok) setAgentAnchor({ x, y, trigger })
+  }
+
+  function clearAgentDrawing() {
+    surface.current?.setAgentPreview()
+    setAgentLocation(undefined)
+  }
+
+  function interruptAgent() {
+    clearAgentDrawing()
+    agent.interrupt()
+  }
+
+  function locateAgentMark(mark: AgentInteraction) {
+    return agentAction(() => {
+      if (propertyPreview.current || surface.current?.hasPendingEdit()) return { ok: false, code: 'editor-busy' } as const
+      const { scene: project } = sessionRef.current.history
+      const located = locateScene(project, mark.address)
+      const ids = mark.objectIds.filter(id => located?.scene.objects.some(object => object.id === id))
+      if (!ids.length) return { ok: false, code: 'missing-targets' } as const
+      if (mark.address.pageId !== null && mark.address.pageId !== activePage.current) selectPage(mark.address.pageId)
+      setAgentLocation({ pageId: mark.address.pageId, ids, missing: mark.objectIds.length - ids.length })
+      return { ok: true } as const
+    })
+  }
+
+  function keepAgentPreview(turnId: number) {
+    return agentAction(() => {
+      const result = agent.keep(turnId)
+      if (!result.ok) return result
+      const current = sessionRef.current
+      publish({ ...current, history: result.history })
+      return { ok: true } as const
+    })
+  }
 
   function publish(next: ProjectSession) {
+    if (next.history !== sessionRef.current.history) clearAgentDrawing()
     sessionRef.current = next
+    syncAgent()
     setSession(next)
   }
 
@@ -111,7 +174,10 @@ export function useEditor(theme: 'light' | 'dark') {
     if (previous && (previous.id !== id || Object.keys(previous.changes).some(key => !Object.hasOwn(changes, key)))) {
       finishPropertyPreview()
     }
-    if (surface.current?.previewProperties(id, changes)) propertyPreview.current = { id, changes }
+    if (surface.current?.previewProperties(id, changes)) {
+      propertyPreview.current = { id, changes }
+      interruptAgent()
+    }
   }
 
   function hasPendingProperties() {
@@ -126,15 +192,23 @@ export function useEditor(theme: 'light' | 'dark') {
       commit,
       selection: ids => {
         if (ids.length !== 1 || ids[0] !== propertyPreview.current?.id) finishPropertyPreview()
+        if (ids.length !== selectionRef.current.length || ids.some(id => !selectionRef.current.includes(id))) clearAgentDrawing()
+        selectionRef.current = ids
+        syncAgent()
         setSelectedIds(ids)
       },
       tool: updateTool,
-      editing: setEditing,
+      editing: active => {
+        if (active) interruptAgent()
+        setEditing(active)
+      },
+      manualEdit: interruptAgent,
+      agentContext: openAgentInput,
       zoom: setZoom,
       continuing: setContinuing,
     })
     surface.current = editor
-    return () => { surface.current = null; editor.dispose() }
+    return () => { agent.close(); surface.current = null; editor.dispose() }
   }, [])
 
   const { scene: project, past, future } = session.history
@@ -172,6 +246,13 @@ export function useEditor(theme: 'light' | 'dark') {
     const preview = propertyPreview.current
     if (preview) view.previewProperties(preview.id, preview.changes)
   }, [scene])
+  useLayoutEffect(() => {
+    surface.current!.setAgentPreview(agentState.preview?.view)
+  }, [scene, agentState.preview])
+  useLayoutEffect(() => {
+    const locate = agentLocation?.pageId === (pageId ?? null) ? agentLocation : undefined
+    surface.current!.setAgentHighlight(agentState.quick?.objectIds ?? locate?.ids ?? [], !!locate && !agentState.quick)
+  }, [scene, pageId, agentLocation, agentState.quick])
   useLayoutEffect(() => {
     const colors = getComputedStyle(document.documentElement)
     surface.current!.setSelectionColors(colors.getPropertyValue('--selection').trim(), colors.getPropertyValue('--sheet').trim())
@@ -223,8 +304,10 @@ export function useEditor(theme: 'light' | 'dark') {
   }
 
   function switchPage(id: string | undefined) {
-    setPageId(id)
+    clearAgentDrawing()
     activePage.current = id
+    syncAgent()
+    setPageId(id)
   }
 
   function selectPage(id: string) {
@@ -532,8 +615,16 @@ export function useEditor(theme: 'light' | 'dark') {
     hand, snap, zoom, continuing, toggleHand, toggleSnap: () => setSnap(active => !active),
     zoomTo: (zoom: number) => surface.current?.setZoom(zoom), fitContent: () => surface.current?.fitContent(),
     selectFromNavigator, locateFromNavigator,
-    hasPendingProperties, isComposing: () => surface.current?.isComposing() ?? false }
+    hasPendingProperties, isComposing: () => surface.current?.isComposing() ?? false,
+    agent: { ...agentState, generation: projectGeneration.current, anchor: agentAnchor, location: agentLocation, openInput: openAgentInput,
+      confirmDraft: (text: string) => agentAction(() => agent.confirmDraft(text)), locate: locateAgentMark,
+      send: (text: string) => agentAction(() => agent.send(text)), cancelDraft: agent.cancelDraft, removeDraft: agent.removeDraft,
+      prepareOnline: (text: string) => agentAction(() => agent.prepareOnline(text)), cancelOnline: agent.cancelOnline,
+      sendOnline: (review: AgentOnlineReview) => agentAction(() => agent.sendOnline(review, streamDeepSeek)),
+      close: () => { clearAgentDrawing(); agent.close() }, discard: agent.discard, keep: keepAgentPreview } }
 }
+
+export type EditorAgent = ReturnType<typeof useEditor>['agent']
 
 function allImages(scene: CanvasScene) {
   return scene.document ? scene.document.pages.flatMap(page => page.scene.images ?? []) : scene.images ?? []

@@ -1,0 +1,245 @@
+import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react'
+import { deepSeekTrialEnabled } from '../agent/deepSeekSource'
+import type { AgentDraft, AgentOnlineReview } from '../agent/interaction'
+import type { CanvasObject } from '../core/scene'
+import type { EditorAgent } from '../editor/useEditor'
+import { Icon } from './Icon'
+import { objectKind, objectKinds } from './ObjectNavigator'
+
+type Mark = NonNullable<EditorAgent['quick']>
+type Label = (scope: Mark) => string
+
+function explainError(code: string) {
+  switch (code) {
+    case 'editor-busy': return '请先结束正在进行的画布操作。'
+    case 'unsupported-object': return '首批仅支持形状、线和箭头，不会从选区中跳过其他图元。'
+    case 'limit-exceeded': return '一条消息最多带 4 次交互、共 16 个图元。'
+    case 'missing-targets': case 'unknown-object': return '这些图元已找不到，无法定位或修改。'
+    case 'invalid-instruction': return '请输入内容，单项最多 1000 字。'
+    case 'stale-scope': case 'stale-context': return '画布状态已变化。请重新发起交互。'
+    case 'no-changes': return '没有需要应用的变化。'
+    default: return '没有应用任何改动。请检查交互范围或重试。'
+  }
+}
+
+function objectNames(objects: readonly CanvasObject[]) {
+  const counts = new Map<string, number>()
+  return new Map(objects.map(object => {
+    const kind = objectKind(object), count = (counts.get(kind) ?? 0) + 1
+    counts.set(kind, count)
+    return [object.id, `${objectKinds[kind].label} ${count}`]
+  }))
+}
+
+export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onClose: () => void; label: Label }) {
+  const [instruction, setInstruction] = useState('')
+  const [feedback, setFeedback] = useState('')
+  const [online, setOnline] = useState(false)
+  const [review, setReview] = useState<AgentOnlineReview>()
+  const input = useRef<HTMLTextAreaElement>(null)
+  const transcript = useRef<HTMLDivElement>(null)
+  const tray = useRef<HTMLDivElement>(null)
+  const follow = useRef(true)
+  const composing = useRef(false)
+  useLayoutEffect(() => { input.current?.focus({ preventScroll: true }) }, [])
+  useLayoutEffect(() => {
+    const log = transcript.current
+    if (log && follow.current) log.scrollTop = log.scrollHeight
+  }, [agent.turns])
+  useLayoutEffect(() => { if (tray.current) tray.current.scrollTop = tray.current.scrollHeight }, [agent.drafts])
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    if (composing.current) return
+    if (deepSeekTrialEnabled && online) {
+      const prepared = agent.prepareOnline(instruction)
+      if (!prepared.ok) setFeedback(explainError(prepared.code))
+      else { setFeedback(''); setReview(prepared.review) }
+      return
+    }
+    follow.current = true
+    const result = agent.send(instruction)
+    if (!result.ok) { setFeedback(explainError(result.code)); return }
+    sent()
+  }
+
+  function sent() {
+    setInstruction('')
+    setFeedback('')
+    input.current?.focus({ preventScroll: true })
+  }
+
+  function cancelReview() {
+    if (review) agent.cancelOnline(review)
+    setReview(undefined)
+  }
+
+  function confirmOnline() {
+    if (!review) return
+    follow.current = true
+    const result = agent.sendOnline(review)
+    cancelReview()
+    if (!result.ok) { setFeedback(explainError(result.code)); return }
+    sent()
+  }
+
+  function chip(mark: AgentDraft) {
+    return <button type="button" className="agent-chip" title="点击定位这次交互" onClick={() => {
+      const result = agent.locate(mark)
+      setFeedback(result.ok ? '' : explainError(result.code))
+    }}>交互 {mark.number} · {label(mark)}</button>
+  }
+
+  const preview = agent.preview?.view
+  const names = preview && objectNames(preview.before.objects)
+  const styleLabel = (value: CanvasObject | undefined) => {
+    if (!value || !('stroke' in value)) return ''
+    return `${value.stroke} · ${value.strokeStyle === 'dashed' ? '虚线' : '实线'} · 线宽 ${value.strokeWidth}${'fill' in value ? ` · 填充 ${value.fill === 'transparent' ? '透明' : value.fill}` : ''}`
+  }
+
+  return <section className="agent-panel" id="canvas-agent" aria-labelledby="agent-title" onKeyDown={event => {
+    if (event.key !== 'Escape' || event.nativeEvent.isComposing || composing.current || agent.quick) return
+    event.preventDefault(); event.stopPropagation(); onClose()
+  }}>
+    <header className="agent-head">
+      <span className="agent-emblem"><Icon name="agent" /></span>
+      <div className="agent-heading"><h2 id="agent-title">画布 Agent</h2><p>你决定发送什么、保留什么</p></div>
+      <span className="agent-badge">{online ? 'DeepSeek 在线' : '本地模拟'}</span>
+      <button className="agent-button agent-close" type="button" aria-label="关闭 Agent" onClick={onClose}><Icon name="close" /></button>
+    </header>
+    <div className="agent-transcript" ref={transcript} role="log" aria-label="对话记录" aria-live="off" onScroll={event => {
+      const log = event.currentTarget
+      follow.current = log.scrollHeight - log.clientHeight - log.scrollTop < 25
+    }}>
+      {!agent.turns.length && <div className="agent-intro"><b>直接对选中的图元说话</b><p>右键已选图元，在画布上输入并确认。每次确认添加一个标记，可以积累多次再一起发送。</p></div>}
+      {agent.turns.map(turn => <div className="agent-turn" key={turn.id}>
+        <div className="agent-person"><span>你</span><div className="agent-bubble agent-user">
+          {turn.marks.map(mark => <div className="agent-interaction" key={mark.number}>{chip(mark)}<span>{mark.text}</span></div>)}
+          {turn.instruction && <p>{turn.instruction}</p>}
+        </div></div>
+        <div className="agent-person"><span>Agent · {turn.mode === 'deepseek' ? 'DeepSeek 在线' : '本地模拟'}</span><div className="agent-bubble" aria-busy={turn.status === 'streaming'}>
+          {turn.status === 'kept' && <><strong className="agent-outcome" role="status">已应用到画布</strong>
+            {turn.text && <span className="agent-muteword">应用前的建议</span>}</>}
+          {turn.status === 'discarded' && <strong className="agent-outcome" role="status">未应用，画布未改动</strong>}
+          <p data-testid="agent-reply">{turn.text}</p>
+          {turn.status === 'streaming' && <p className="agent-muteword">正在回复…</p>}
+          {turn.status === 'failed' && <p className="agent-feedback">{turn.mode === 'deepseek' && turn.error === 'stream-error'
+            ? 'DeepSeek 请求失败或回复中断，未应用改动。请检查网络、API Key 与额度后重试。' : explainError(turn.error ?? '')}</p>}
+          {turn.status === 'cancelled' && <p className="agent-feedback">本次回复或建议已失效。</p>}
+          {agent.preview?.turnId === turn.id && preview && <div className="agent-proposal">
+            <strong>画布预览 · 尚未应用</strong>
+            <ul>{preview.writtenIds.map(id => <li key={id}><b>{names?.get(id) ?? '图元'}</b><span>{styleLabel(preview.before.objects.find(object => object.id === id))} → {styleLabel(preview.after.objects.find(object => object.id === id))}</span></li>)}</ul>
+            {!!preview.derivedConnectorIds.length && <p className="agent-muteword">另有 {preview.derivedConnectorIds.length} 条绑定线显示随动，未改写记录。</p>}
+            <div className="agent-actions">
+              <button type="button" className="agent-button agent-primary" onClick={() => {
+                const result = agent.keep(turn.id)
+                if (!result.ok) setFeedback(explainError(result.code))
+                input.current?.focus({ preventScroll: true })
+              }}>保留</button>
+              <button type="button" className="agent-button" onClick={() => { agent.discard(turn.id); input.current?.focus({ preventScroll: true }) }}>不保留</button>
+            </div>
+          </div>}
+        </div></div>
+      </div>)}
+    </div>
+    <form className="agent-composer" onSubmit={submit} onMouseDown={event => holdComposition(event, composing.current)}>
+      {!!agent.drafts.length && <div className="agent-tray" ref={tray} aria-label="待发送的画布交互">
+        {agent.drafts.map(mark => <div className="agent-interaction" key={mark.number}>
+          {chip(mark)}<span title={mark.text}>{mark.text}</span>
+          <button type="button" className="agent-button agent-remove" aria-label={`移除交互 ${mark.number}`} onClick={() => {
+            agent.removeDraft(mark.number); input.current?.focus({ preventScroll: true })
+          }}>移除</button>
+        </div>)}
+      </div>}
+      <div className="agent-feedback" role="status">
+        {feedback || (agent.location?.missing ? `${agent.location.missing} 个图元已找不到，已定位其余对象。` : '')}
+      </div>
+      <textarea ref={input} rows={2} maxLength={1000} value={instruction} aria-label="给 Agent 的指令" placeholder="直接提问，或补充本次消息"
+        onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
+        onChange={event => setInstruction(event.target.value)} />
+      <div className="agent-composer-footer"><small>{agent.drafts.length ? `${agent.drafts.length} 次交互待发送` : '右键已选图元可就地输入'} · {online ? '确认后联网' : '不联网'}</small>
+        <button type="submit" className="agent-button agent-primary" disabled={!!agent.quick || (!instruction.trim() && !agent.drafts.length)}><Icon name="send" />{online ? '核对并发送' : '发送'}</button>
+      </div>
+      {deepSeekTrialEnabled && <label className="agent-online-option"><input type="checkbox" checked={online} onChange={event => setOnline(event.target.checked)} />DeepSeek 在线试验（仅使用原创或获授权小样）</label>}
+    </form>
+    {review && <AgentOnlineConfirm review={review} onCancel={cancelReview} onSend={confirmOnline} />}
+  </section>
+}
+
+function AgentOnlineConfirm({ review, onCancel, onSend }: { review: AgentOnlineReview; onCancel: () => void; onSend: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const element = dialog.current!
+    element.showModal()
+    return () => { if (element.open) element.close() }
+  }, [])
+  return <dialog ref={dialog} className="agent-online-confirm" aria-labelledby="agent-online-title" onCancel={event => {
+    event.preventDefault(); onCancel()
+  }} onKeyDown={event => event.stopPropagation()}>
+    <h2 id="agent-online-title">确认发送至 DeepSeek</h2>
+    <p>接收方：DeepSeek（api.deepseek.com）。下方是这次要发送的数据，另附固定服务指令。不自动附带原稿、文件名、截图或历史对话。请勿发送敏感内容。</p>
+    <pre tabIndex={0} aria-label="待发送的数据">{review.payload}</pre>
+    <p>确认只同意发送。收到建议后，仍需另点「保留」才会改画布。</p>
+    <div className="agent-actions"><button className="agent-button" type="button" autoFocus onClick={onCancel}>取消</button>
+      <button className="agent-button agent-primary" type="button" onClick={onSend}>确认发送至 DeepSeek</button></div>
+  </dialog>
+}
+
+function holdComposition(event: MouseEvent, composing: boolean) {
+  if (composing && event.target instanceof Element && event.target.closest('button')) event.preventDefault()
+}
+
+export function AgentQuickInput({ agent, label, objects, onConfirm }: {
+  agent: EditorAgent; label: Label; objects: readonly CanvasObject[]; onConfirm: () => void
+}) {
+  const [text, setText] = useState('')
+  const [feedback, setFeedback] = useState('')
+  const box = useRef<HTMLFormElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const composing = useRef(false)
+  const anchor = agent.anchor!
+  useLayoutEffect(() => {
+    const place = () => {
+      const el = box.current
+      if (!el) return
+      el.style.left = `${Math.max(8, Math.min(anchor.x + 8, window.innerWidth - el.offsetWidth - 8))}px`
+      el.style.top = `${Math.max(8, Math.min(anchor.y + 8, window.innerHeight - el.offsetHeight - 8))}px`
+    }
+    const observe = new ResizeObserver(place)
+    observe.observe(box.current!)
+    window.addEventListener('resize', place)
+    place()
+    input.current?.focus({ preventScroll: true })
+    return () => { observe.disconnect(); window.removeEventListener('resize', place) }
+  }, [anchor])
+
+  function cancel() {
+    if (composing.current) return
+    agent.cancelDraft()
+    if (anchor.trigger.isConnected) anchor.trigger.focus({ preventScroll: true })
+  }
+
+  function keyboard(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || event.nativeEvent.isComposing || composing.current) return
+    event.preventDefault(); event.stopPropagation(); cancel()
+  }
+
+  const scope = agent.quick!, names = objectNames(objects)
+  return <form ref={box} className="agent-quick" role="dialog" aria-labelledby="agent-quick-title" onKeyDown={keyboard}
+    onMouseDown={event => holdComposition(event, composing.current)} onSubmit={event => {
+      event.preventDefault()
+      if (!text.trim() || composing.current) return
+      const result = agent.confirmDraft(text)
+      if (!result.ok) { setFeedback(explainError(result.code)); return }
+      onConfirm()
+    }}>
+    <h2 id="agent-quick-title">和 Agent 聊聊这个选区</h2>
+    <p>{label(scope)}：{scope.objectIds.map(id => names.get(id)).filter(Boolean).join('、')}</p>
+    <textarea ref={input} rows={2} maxLength={1000} value={text} aria-label="本次画布交互内容" placeholder="例如：改成蓝色虚线"
+      onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
+      onChange={event => setText(event.target.value)} />
+    {feedback && <p role="alert" className="agent-feedback">{feedback}</p>}
+    <div className="agent-actions"><button type="button" className="agent-button" onClick={cancel}>取消</button>
+      <button type="submit" className="agent-button agent-primary" disabled={!text.trim()}>确认</button></div>
+  </form>
+}

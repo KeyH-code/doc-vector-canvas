@@ -26,9 +26,10 @@ export function objectKind(object: CanvasObject): ObjectKind {
   return object.type === 'line' ? object.path.kind : object.path.kind === 'polyline' ? 'polylineArrow' : 'curveArrow'
 }
 
-export function ObjectNavigator({ objects, selected, editing, onSelect, onLocate, embedded = false }: {
+export function ObjectNavigator({ objects, selected, editing, onSelect, onLocate, onAgentContext, embedded = false }: {
   objects: readonly CanvasObject[]; selected: ReadonlySet<string>; editing: boolean
   onSelect: (ids: readonly string[], extend: boolean) => void; onLocate: (id: string) => void
+  onAgentContext: (x: number, y: number, trigger: HTMLElement) => void
   embedded?: boolean
 }) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<ObjectKind>>(() => new Set())
@@ -72,7 +73,16 @@ export function ObjectNavigator({ objects, selected, editing, onSelect, onLocate
                 const title = object.type === 'text' && object.text.trim() ? object.text.trim().split('\n')[0] : name
                 return <li key={object.id} className={active ? 'object-row active' : 'object-row'}>
                   <button type="button" className="object-select" aria-label={`选中${name}`} title={title} aria-pressed={active}
-                    onClick={event => onSelect([object.id], event.shiftKey)}>
+                    onClick={event => onSelect([object.id], event.shiftKey)} onContextMenu={event => {
+                      if (!active || editing) return
+                      event.preventDefault()
+                      onAgentContext(event.clientX, event.clientY, event.currentTarget)
+                    }} onKeyDown={event => {
+                      if (!active || editing || !(event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) return
+                      event.preventDefault()
+                      const box = event.currentTarget.getBoundingClientRect()
+                      onAgentContext(box.right, box.top, event.currentTarget)
+                    }}>
                     <span>{title}</span>{active && <small>{editing ? '编辑中' : '已选中'}</small>}
                   </button>
                   <button type="button" className="object-locate" aria-label={`定位${name}`} title={`定位${name}`}
