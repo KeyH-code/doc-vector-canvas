@@ -1,0 +1,500 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>文档矢量画布 · 对话图元设计预览</title>
+  <style>
+    * { box-sizing: border-box; }
+    :root {
+      color-scheme: light;
+      font: 14px/1.5 system-ui, 'Microsoft YaHei', sans-serif;
+      --paper: #fffdf9; --surface: #fcfaf7; --ink: #2b303a; --muted: #555c68;
+      --line: #ded8d2; --work: #f2ede8; --accent: #355985; --accent-bg: #e7edf5;
+      --edge: #aabacf; --on-accent: #fff; --trace: #81541e; --trace-bg: #f8eddd;
+      --stroke: #243f70; --warn: #883a29; --warn-bg: #fff0e9;
+      --wash: radial-gradient(ellipse at 0 10%, #edc2ae93, transparent 55%), radial-gradient(ellipse at 100% 100%, #add3d87d, transparent 54%);
+    }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --paper: #29282a; --surface: #222122; --ink: #eeebe7; --muted: #bdb7b1;
+      --line: #4d4646; --work: #181719; --accent: #efc39c; --accent-bg: #392f29;
+      --edge: #846a56; --on-accent: #281c14; --trace: #f0c78f; --trace-bg: #3d2c22;
+      --stroke: #b8cbea; --warn: #ffd3c7; --warn-bg: #3b2621; --wash: none;
+    }
+    body { margin: 0; background: var(--surface); color: var(--ink); }
+    button, textarea { color: inherit; font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { opacity: .54; cursor: default; }
+    [hidden] { display: none !important; }
+    h1, h2, h3, p { margin: 0; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .shell { display: flex; flex-direction: column; min-height: 670px; height: 100dvh; }
+    .tools, .controls, .brand, .panel-head, .composer-foot, .canvas-foot, .source-tray, .bubble-actions { display: flex; align-items: center; gap: 6px; }
+    .tools { padding: 7px 12px; flex-wrap: wrap; justify-content: space-between; border-bottom: 1px solid var(--line); }
+    .controls { flex-wrap: wrap; }
+    .tools strong { font-size: 13px; }
+    .tools .description { color: var(--muted); font-size: 11px; }
+    .btn, .chip { display: inline-flex; align-items: center; justify-content: center; min-height: 28px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: 12px; }
+    .btn:hover:not(:disabled), .chip:hover:not(:disabled) { background: var(--accent-bg); }
+    .btn[aria-pressed="true"] { color: var(--accent); border-color: var(--edge); background: var(--accent-bg); }
+    .btn.primary { color: var(--on-accent); background: var(--accent); border-color: var(--accent); font-weight: 670; }
+    .btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(.92); }
+    .badge { flex: none; padding: 2px 5px; border: 1px solid var(--line); border-radius: 5px; color: var(--muted); font-size: 10px; white-space: nowrap; }
+    .editor { display: grid; flex: 1; min-height: 0; grid-template-columns: 180px minmax(0, 1fr); }
+    .sidebar { min-width: 0; border-right: 1px solid var(--line); }
+    .brand { padding: 12px 10px; border-bottom: 1px solid var(--line); font-weight: 700; }
+    .brand span, .agent-mark { display: grid; place-items: center; width: 29px; height: 29px; flex: none; border: 1px solid var(--edge); border-radius: 7px; color: var(--accent); background: var(--accent-bg); }
+    .side-note { padding: 15px 11px 8px; color: var(--muted); font-size: 12px; }
+    .side-note b { display: block; color: var(--ink); font-size: 15px; }
+    .side-objects { display: grid; gap: 5px; padding: 0 11px; }
+    .side-objects .btn { justify-content: space-between; }
+    .side-objects small { color: var(--muted); }
+    .workspace { display: grid; grid-template-rows: minmax(0, 1fr); min-width: 0; min-height: 0; }
+    .desk { position: relative; display: grid; gap: 10px; min-width: 0; min-height: 0; padding: 10px; grid-template-columns: minmax(0, 1fr) minmax(325px, 360px); background: var(--work) var(--wash); }
+    .desk[data-open="false"] { grid-template-columns: minmax(0, 1fr); }
+    .canvas-stage { display: grid; min-width: 0; min-height: 0; grid-template-rows: auto minmax(0, 1fr) auto; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); overflow: hidden; }
+    .canvas-head { padding: 12px 14px 0; }
+    .canvas-head small { color: var(--accent); letter-spacing: .1em; }
+    .canvas-head h1 { font-size: clamp(16px, 2vw, 24px); }
+    .canvas-head p { color: var(--muted); font-size: 12px; }
+    .figure { position: relative; min-height: 0; min-width: 0; }
+    .figure svg { position: absolute; inset: 0; margin: auto; width: min(calc(100% - 14px), 500px); height: calc(100% - 6px); max-height: 390px; }
+    .figure text { fill: var(--ink); font: 13px system-ui, 'Microsoft YaHei', sans-serif; pointer-events: none; }
+    .figure .note { fill: var(--muted); font-size: 11px; }
+    .arrow { cursor: pointer; outline: none; }
+    .shaft, .tip { fill: none; stroke: var(--stroke); stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+    .hit { fill: transparent; stroke: transparent; stroke-width: 1.5; }
+    .arrow[aria-pressed="true"] .hit, .arrow:hover .hit { fill: var(--accent-bg); stroke: var(--edge); }
+    .arrow.located .hit { fill: var(--trace-bg); stroke: var(--trace); stroke-dasharray: 5 4; }
+    .arrow:focus-visible .hit { stroke: var(--accent); stroke-width: 2.5; }
+    .arrow.catalog-picked .hit { fill: var(--trace-bg); stroke: var(--trace); stroke-dasharray: 5 4; }
+    .arrow.catalog-current .hit { stroke-width: 2.5; }
+    .catalog-tag { display: none; pointer-events: none; }
+    .arrow.catalog-picked .catalog-tag { display: inline; }
+    .catalog-tag rect { fill: var(--trace-bg); stroke: var(--trace); }
+    .catalog-tag text { fill: var(--trace); font-size: 10px; font-weight: 650; }
+    .canvas-foot { justify-content: space-between; flex-wrap: wrap; padding: 6px 10px; border-top: 1px solid var(--line); font-size: 12px; }
+    #canvas-status { color: var(--trace); }
+    .panel { min-height: 0; min-width: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; border: 1px solid var(--edge); border-radius: 13px; background: var(--surface); box-shadow: 0 10px 28px #2b222321; }
+    .panel-head { padding: 10px; border-bottom: 1px solid var(--line); }
+    .panel-head > div { flex: 1; min-width: 0; }
+    .panel-head h2 { font-size: 16px; line-height: 1.15; }
+    .panel-head p { margin-top: 2px; font-size: 11px; color: var(--muted); }
+    .catalog { padding: 5px 9px; border-bottom: 1px solid var(--line); }
+    .catalog-toggle { width: 100%; justify-content: space-between; color: var(--accent); font-weight: 650; }
+    .catalog-toggle small { margin-left: auto; color: var(--muted); font-weight: 500; }
+    .catalog-body { margin-top: 4px; max-height: 142px; overflow: auto; overscroll-behavior: contain; padding: 1px 3px 3px; }
+    .catalog-body > p { margin-bottom: 3px; color: var(--muted); font-size: 11px; }
+    .catalog-row { display: flex; align-items: center; gap: 4px; padding: 3px 1px; border-bottom: 1px solid var(--line); }
+    .catalog-row:last-child { border-bottom: 0; }
+    .catalog-row label { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; font-size: 12px; }
+    .catalog-row input { accent-color: var(--accent); }
+    .catalog-row .chip { max-width: 90px; white-space: nowrap; }
+    .catalog-row small { color: var(--muted); font-size: 10px; }
+    .catalog-row[data-missing="true"] small { color: var(--warn); }
+    .transcript { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 10px; }
+    .turn { display: grid; gap: 4px; min-width: 0; padding: 3px; margin-bottom: 7px; border: 1px solid transparent; border-radius: 9px; }
+    .turn:focus, .turn.trace { outline: none; border-color: var(--edge); }
+    .turn > small { color: var(--muted); font-size: 11px; }
+    .bubble { display: grid; justify-items: start; gap: 5px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); overflow-wrap: anywhere; }
+    .bubble.user { border-color: var(--edge); background: var(--accent-bg); }
+    .chip { justify-content: start; min-height: 24px; border-color: var(--edge); background: var(--paper); color: var(--accent); font-size: 11px; text-align: left; }
+    .chip.link { text-decoration: underline; text-underline-offset: 2px; }
+    .bubble-actions { flex-wrap: wrap; }
+    .readonly { color: var(--muted); font-size: 11px; }
+    .composer { display: grid; gap: 6px; min-width: 0; padding: 8px 10px; border-top: 1px solid var(--line); }
+    .source-tray { justify-content: space-between; flex-wrap: wrap; }
+    .source-tray .btn { min-height: 24px; }
+    .source-list { display: flex; gap: 4px; flex-wrap: wrap; }
+    .composer textarea { display: block; width: 100%; min-height: 44px; max-height: 108px; padding: 5px 8px; border: 1px solid var(--edge); border-radius: 7px; background: var(--paper); resize: vertical; }
+    .composer textarea::placeholder { color: var(--muted); }
+    .composer-foot { justify-content: space-between; flex-wrap: wrap; }
+    .composer-foot p, .online-label, .notice { color: var(--muted); font-size: 11px; }
+    .online-label { display: flex; align-items: center; gap: 4px; }
+    .online-label input { accent-color: var(--accent); }
+    .notice { color: var(--warn); border-radius: 5px; background: var(--warn-bg); padding: 3px 6px; }
+    .launcher { position: absolute; right: 20px; bottom: 56px; padding: 8px 13px; border-radius: 999px; border-color: var(--edge); color: var(--accent); font-weight: 700; }
+    dialog { width: min(540px, calc(100% - 24px)); max-height: 88dvh; padding: 13px; color: var(--ink); border: 1px solid var(--edge); border-radius: 11px; background: var(--surface); }
+    dialog::backdrop { background: #18203066; }
+    dialog h2 { font-size: 16px; }
+    dialog p { margin: 5px 0; color: var(--muted); font-size: 12px; }
+    dialog pre { margin: 8px 0; max-height: 39dvh; overflow: auto; padding: 7px; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.4 ui-monospace, monospace; }
+    dialog .bubble-actions { justify-content: end; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    @media (max-width: 940px) { .editor { grid-template-columns: minmax(0, 1fr); } .sidebar { display: none; } }
+    @media (max-width: 660px) {
+      .tools { padding: 4px 7px; }
+      .tools .description { display: none; }
+      .desk { padding: 6px; gap: 6px; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(178px, .73fr) minmax(352px, 1.27fr); }
+      .desk[data-open="false"] { grid-template-rows: minmax(0, 1fr); }
+      .canvas-head { padding: 6px 8px 0; }
+      .canvas-head p { display: none; }
+      .canvas-foot { padding: 3px 6px; }
+      .panel-head, .composer, .transcript { padding: 6px 8px; }
+      .catalog-body { max-height: 126px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="tools" aria-label="预览辅助工具">
+      <div class="controls"><span class="badge">FU.0</span><strong>对话图元 · 独立设计预览</strong><span class="description">只演示交互，不读写项目</span></div>
+      <div class="controls">
+        <button type="button" class="btn" id="widen" aria-pressed="false">把箭头 1 调到 12</button>
+        <button type="button" class="btn" id="remove-object" aria-pressed="false">模拟删除箭头 2</button>
+        <button type="button" class="btn" id="add-draft" aria-pressed="false">模拟新右键标记</button>
+        <button type="button" class="btn" id="theme" aria-pressed="false">暗色</button>
+        <button type="button" class="btn" id="reset">重置</button>
+      </div>
+    </header>
+    <main class="editor">
+      <aside class="sidebar" aria-label="项目侧栏示意">
+        <div class="brand"><span aria-hidden="true">▧</span>文档矢量画布</div>
+        <div class="side-note">原创演示项目<b>箭头样式笔记</b></div>
+        <div class="side-objects" aria-label="对象列表">
+          <button type="button" class="btn" data-object="a" aria-pressed="false">箭头 1<small id="side-width">线宽 3</small></button>
+          <button type="button" class="btn" data-object="b" aria-pressed="false">箭头 2<small>线宽 8</small></button>
+          <button type="button" class="btn" data-object="c" aria-pressed="false">箭头 3<small>线宽 5</small></button>
+        </div>
+      </aside>
+      <section class="workspace" aria-label="画布工作区">
+        <div class="desk" id="desk" data-open="true">
+          <section class="canvas-stage" aria-label="演示画布">
+            <header class="canvas-head"><small id="folio">DEMO / 01</small><h1>三条箭头的线宽</h1><p>图元列表勾选会在画布上定位并标出「待发送」，不改手工选区。</p></header>
+            <div class="figure">
+              <svg viewBox="0 0 440 268" aria-label="三条可选箭头">
+                <g class="arrow" tabindex="0" role="button" aria-label="选择箭头 1" data-object="a" aria-pressed="false">
+                  <rect class="hit" x="12" y="24" width="416" height="56" rx="7"/>
+                  <text x="26" y="49">箭头 1</text><text x="26" y="67" class="note" id="diagram-width">线宽 3</text>
+                  <path id="arrow-one" class="shaft" stroke-width="3" d="M120 52H360m-16-14 16 14-16 14"/>
+                  <g class="catalog-tag" aria-hidden="true"><rect x="375" y="43" width="43" height="19" rx="4"/><text x="396.5" y="56" text-anchor="middle">待发送</text></g>
+                </g>
+                <g class="arrow" tabindex="0" role="button" aria-label="选择箭头 2" data-object="b" aria-pressed="false">
+                  <rect class="hit" x="12" y="104" width="416" height="56" rx="7"/>
+                  <text x="26" y="129">箭头 2</text><text x="26" y="147" class="note">线宽 8</text>
+                  <path class="shaft" stroke-width="8" d="M120 132H360m-16-14 16 14-16 14"/>
+                  <g class="catalog-tag" aria-hidden="true"><rect x="375" y="123" width="43" height="19" rx="4"/><text x="396.5" y="136" text-anchor="middle">待发送</text></g>
+                </g>
+                <g class="arrow" tabindex="0" role="button" aria-label="选择箭头 3" data-object="c" aria-pressed="false">
+                  <rect class="hit" x="12" y="184" width="416" height="56" rx="7"/>
+                  <text x="26" y="209">箭头 3</text><text x="26" y="227" class="note">线宽 5</text>
+                  <path class="shaft" stroke-width="5" d="M120 212H360m-16-14 16 14-16 14"/>
+                  <g class="catalog-tag" aria-hidden="true"><rect x="375" y="203" width="43" height="19" rx="4"/><text x="396.5" y="216" text-anchor="middle">待发送</text></g>
+                </g>
+              </svg>
+            </div>
+            <footer class="canvas-foot"><span id="canvas-status" role="status"></span><span class="controls"><button type="button" class="btn" data-page="1" aria-pressed="true">第 1 页</button><button type="button" class="btn" data-page="2" aria-pressed="false">第 2 页</button></span></footer>
+          </section>
+          <button type="button" class="btn launcher" id="launcher" aria-controls="panel" aria-expanded="false" hidden>✧ Agent</button>
+          <section class="panel" id="panel" aria-labelledby="agent-title">
+            <header class="panel-head"><span class="agent-mark" aria-hidden="true">✧</span><div><h2 id="agent-title">画布 Agent</h2><p>你决定这次带入哪些内容</p></div><span class="badge">本地演示</span><button class="btn" type="button" id="close" aria-label="关闭 Agent">×</button></header>
+            <section class="catalog" aria-label="历史交互对象">
+              <button type="button" class="btn catalog-toggle" id="catalog-toggle" aria-expanded="false" aria-controls="catalog-body"><span id="catalog-icon" aria-hidden="true">▸</span><span>本次对话的图元</span><small id="catalog-count">第 1 页 · 3 个</small></button>
+              <div class="catalog-body" id="catalog-body" hidden>
+                <p>只收录已发进对话的图元。勾选即可在画布定位，可多选。</p>
+                <p id="catalog-empty" hidden>当前页没有历史图元。切回第 1 页可继续使用。</p>
+                <div id="catalog-rows" role="group" aria-label="可带入本轮的历史图元">
+                  <div class="catalog-row" data-history="a"><label><input type="checkbox" data-source="a">箭头 1 <small id="history-a-width">线宽 3</small></label><button type="button" class="chip" data-jump="source-turn" aria-label="回看箭头 1 的来源：第 1 轮">第 1 轮</button></div>
+                  <div class="catalog-row" data-history="b"><label><input type="checkbox" data-source="b">箭头 2 <small id="history-b-width">线宽 8</small></label><button type="button" class="chip" data-jump="source-turn" aria-label="回看箭头 2 的来源：第 1 轮">第 1 轮</button></div>
+                  <div class="catalog-row" data-history="c"><label><input type="checkbox" data-source="c">箭头 3 <small>线宽 5</small></label><button type="button" class="chip" data-jump="source-turn-2" aria-label="回看箭头 3 的来源：第 2 轮">第 2 轮</button></div>
+                </div>
+              </div>
+            </section>
+            <div class="transcript" id="transcript" role="log" aria-label="对话记录" aria-live="off">
+              <article class="turn" id="source-turn" tabindex="-1" aria-label="第 1 轮问答">
+                <small>你</small>
+                <div class="bubble user"><button class="chip" id="locate" type="button">交互 1 · 第 1 页 · 2 个箭头</button><p>这两条箭头的样式有什么不同？</p></div>
+                <small>Agent · 本地演示</small>
+                <div class="bubble"><p>当时箭头 1 的线宽是 3，箭头 2 的线宽是 8，两条都是实线。</p></div>
+              </article>
+              <article class="turn" id="source-turn-2" tabindex="-1" aria-label="第 2 轮问答">
+                <small>你</small>
+                <div class="bubble user"><button class="chip" id="locate-third" type="button">交互 2 · 第 1 页 · 箭头 3</button><p>这条箭头的线宽是多少？</p></div>
+                <small>Agent · 本地演示</small>
+                <div class="bubble"><p>箭头 3 的线宽是 5。</p></div>
+              </article>
+              <div id="additional-turns"></div>
+            </div>
+            <form class="composer" id="composer">
+              <div class="source-tray" id="source-tray" hidden><span class="source-list" id="draft-objects" aria-label="已勾选待发送的历史图元"></span><button type="button" class="btn" id="remove-source">清除勾选</button></div>
+              <div class="source-tray" id="new-tray" hidden><span class="chip">新交互 · 箭头 3</span><button type="button" class="btn" id="remove-new">移除新交互</button></div>
+              <p class="notice" id="notice" role="status" hidden></p>
+              <label class="sr-only" for="question">给 Agent 的问题</label>
+              <textarea id="question" rows="2" maxlength="1000" placeholder="直接提问，或从上方勾选历史图元"></textarea>
+              <div class="composer-foot"><p id="send-note">普通单轮 · 不带历史</p><button class="btn primary" id="send" type="submit" disabled>发送</button></div>
+              <label class="online-label"><input type="checkbox" id="online">演示在线发送前的核对（不联网）</label>
+            </form>
+          </section>
+        </div>
+      </section>
+    </main>
+  </div>
+  <dialog id="review" aria-labelledby="review-title">
+    <h2 id="review-title">确认发送至 DeepSeek（仅预览）</h2>
+    <p>本页不会联网。示意核对数据只包括本轮文字、勾选对象的临时别名、类型及当前必要样式。</p>
+    <pre id="payload" tabindex="0" aria-label="拟发送的数据"></pre>
+    <p>源消息仅用于本地回看，不上传旧问答，也不授予写权限。</p>
+    <div class="bubble-actions"><button class="btn" type="button" id="review-cancel">取消</button><button class="btn primary" type="button" id="review-confirm">模拟确认发送</button></div>
+  </dialog>
+  <script>
+    // This is a self-contained design toy: no application imports, storage or provider calls.
+    const el = id => document.getElementById(id)
+    const objects = [...document.querySelectorAll('[data-object]')]
+    const pages = [...document.querySelectorAll('[data-page]')]
+    const names = { a: '箭头 1', b: '箭头 2', c: '箭头 3' }
+    const sources = [...document.querySelectorAll('[data-source]')]
+    const initial = () => ({ open: true, expanded: false, page: 1, width: 3, deleted: false, selected: null, located: [], picked: new Set(), lastPicked: null, fresh: false, notice: '' })
+    let state = initial(), work = 0, reviewed, composing = false
+
+    function problem() {
+      if (state.picked.size && state.fresh) return '历史图元和新右键标记不能在同一条消息发送，请先移除其中一类。'
+      if (state.picked.has('b') && state.deleted) return '箭头 2 已删除，请取消勾选后发送。不会改用旧值或其他对象。'
+      return ''
+    }
+
+    function render() {
+      el('desk').dataset.open = String(state.open)
+      el('panel').hidden = !state.open
+      el('launcher').hidden = state.open
+      el('launcher').setAttribute('aria-expanded', String(state.open))
+      el('catalog-toggle').setAttribute('aria-expanded', String(state.expanded))
+      el('catalog-icon').textContent = state.expanded ? '▾' : '▸'
+      el('catalog-body').hidden = !state.expanded
+      el('catalog-empty').hidden = state.page === 1
+      el('catalog-rows').hidden = state.page !== 1
+      el('catalog-count').textContent = state.picked.size ? `待发送 ${state.picked.size} 个` : `第 ${state.page} 页 · ${state.page === 1 ? 3 : 0} 个`
+      el('history-a-width').textContent = `线宽 ${state.width}`
+      el('history-b-width').textContent = state.deleted ? '已删除' : '线宽 8'
+      el('history-b-width').closest('.catalog-row').dataset.missing = String(state.deleted)
+      for (const input of sources) {
+        input.checked = state.picked.has(input.dataset.source)
+        input.disabled = input.dataset.source === 'b' && state.deleted && !input.checked
+      }
+      el('source-tray').hidden = !state.picked.size
+      el('draft-objects').replaceChildren(...[...state.picked].sort().map(id => make('span', 'chip', `${names[id]}${id === 'b' && state.deleted ? ' · 已删除' : ''}`)))
+      el('new-tray').hidden = !state.fresh
+      el('remove-object').setAttribute('aria-pressed', String(state.deleted))
+      el('remove-object').textContent = state.deleted ? '恢复箭头 2' : '模拟删除箭头 2'
+      el('widen').setAttribute('aria-pressed', String(state.width === 12))
+      el('widen').textContent = state.width === 12 ? '把箭头 1 调回 3' : '把箭头 1 调到 12'
+      el('add-draft').setAttribute('aria-pressed', String(state.fresh))
+      el('arrow-one').setAttribute('stroke-width', String(state.width))
+      el('side-width').textContent = el('diagram-width').textContent = `线宽 ${state.width}`
+      el('folio').textContent = `DEMO / 0${state.page}`
+      for (const node of objects) {
+        const id = node.dataset.object
+        const hide = (id === 'b' && state.deleted) || (id !== 'c' && state.page === 2)
+        node.style.display = hide ? 'none' : ''
+        node.setAttribute('aria-pressed', String(state.selected === id))
+        node.classList.toggle('located', state.located.includes(id) && state.page === 1 && !hide)
+        const picked = state.page === 1 && !hide && state.picked.has(id)
+        node.classList.toggle('catalog-picked', picked)
+        node.classList.toggle('catalog-current', picked && state.lastPicked === id)
+      }
+      for (const button of pages) button.setAttribute('aria-pressed', String(state.page === Number(button.dataset.page)))
+      const visiblePicks = [...state.picked].filter(id => id !== 'b' || !state.deleted)
+      const latest = visiblePicks.includes(state.lastPicked) ? state.lastPicked : visiblePicks.at(-1)
+      el('canvas-status').textContent = state.located.length ? `已回看：${state.located.map(id => names[id]).join('、')}`
+        : latest ? `已定位${names[latest]} · 高亮 ${visiblePicks.length} 项待发送图元`
+        : state.selected ? `已选中${names[state.selected]}` : '演示画布 · 未选中图元'
+      const issue = problem(), text = el('question').value.trim(), online = el('online').checked
+      el('notice').textContent = issue || state.notice
+      el('notice').hidden = !(issue || state.notice)
+      el('question').placeholder = state.picked.size ? '选填：想问这些图元什么？' : '直接提问，或从上方勾选历史图元'
+      el('send').disabled = !!issue || (!text && !state.picked.size) || composing
+      el('send').textContent = online ? '核对并发送' : '发送'
+      el('send-note').textContent = state.picked.size ? `带入 ${state.picked.size} 个历史图元 · 只读，不带旧问答` : '普通单轮 · 不带历史'
+    }
+
+    function glimpseSource(id) {
+      const source = el(id)
+      for (const turn of document.querySelectorAll('.turn.trace')) turn.classList.remove('trace')
+      source.classList.add('trace')
+      source.focus({ preventScroll: true })
+      source.scrollIntoView({ block: 'nearest' })
+    }
+
+    function clearPicks() {
+      state.picked.clear()
+      state.lastPicked = null
+    }
+
+    function revealPicked(id) {
+      const node = objects.find(item => item.tagName.toLowerCase() === 'g' && item.dataset.object === id)
+      const rect = node?.getBoundingClientRect()
+      // The sample is normally all visible. Only scroll if needed, without stealing checkbox focus.
+      if (rect && (rect.top < 0 || rect.bottom > innerHeight)) node.scrollIntoView({ block: 'nearest' })
+    }
+
+    function choosePage(page) {
+      if (state.page === page) return
+      work++
+      if (state.picked.size || state.fresh) state.notice = '已切页，清除待发送的勾选或标记。'
+      else state.notice = ''
+      state.page = page
+      clearPicks()
+      state.fresh = false
+      state.located = []
+      state.selected = null
+      render()
+    }
+
+    function draftPacket() {
+      const question = el('question').value.trim()
+      const ref = (id, strokeWidth) => ({ ref: id, type: 'arrow', style: { stroke: '#243f70', strokeWidth, strokeStyle: 'solid' } })
+      const ids = [...state.picked].sort(), widths = { a: state.width, b: 8, c: 5 }
+      const model = ids.length ? { instruction: question, interactions: [], objects: ids.map((id, i) => ref(`o${i + 1}`, widths[id])),
+        historySelection: { refs: ids.map((_, i) => `o${i + 1}`) } } : { instruction: question,
+        interactions: state.fresh ? [{ text: '箭头 3 的新交互', refs: ['o1'] }] : [], objects: state.fresh ? [ref('o1', 5)] : [] }
+      return { model, ids }
+    }
+
+    function make(tag, className, text) {
+      const node = document.createElement(tag)
+      if (className) node.className = className
+      if (text) node.textContent = text
+      return node
+    }
+
+    function locate(ids) {
+      choosePage(1)
+      state.located = ids.filter(id => id !== 'b' || !state.deleted)
+      state.notice = state.located.length < ids.length ? '箭头 2 已删除，只高亮仍存在的图元。' : ''
+      render()
+    }
+
+    function send({ model: data, ids }) {
+      const id = ++work
+      const turn = make('article', 'turn')
+      const user = make('div', 'bubble user')
+      if (ids.length) {
+        const source = make('button', 'chip link', `历史图元 · ${ids.map(id => names[id]).join('、')}`)
+        source.type = 'button'
+        source.addEventListener('click', () => locate(ids))
+        user.append(source)
+      }
+      if (data.instruction) user.append(make('p', '', data.instruction))
+      const agent = make('div', 'bubble')
+      const reply = make('p', 'reply')
+      agent.append(reply)
+      if (ids.length) agent.append(make('small', 'readonly', '只读图元 · 不会改图'))
+      turn.append(make('small', '', '你'), user, make('small', '', 'Agent · 本地演示'), agent)
+      el('additional-turns').append(turn)
+      clearPicks()
+      state.fresh = state.expanded = false
+      state.notice = ''
+      el('question').value = ''
+      const wantsEdit = /加粗|改成|删除|变成/.test(data.instruction)
+      let pieces = ['这是普通单轮的演示回复。', '勾选上方列表的图元后，才会带入它们。']
+      if (ids.length && wantsEdit) pieces = ['从历史列表带入的图元只读，不会改图。', '要修改图元，请回画布发起一次新交互。']
+      else if (ids.length && /之前|当时|上一轮/.test(data.instruction)) pieces = ['本次没有带入旧问答。', '可以展开图元列表，点击来源轮次回看原消息。']
+      else if (ids.length) {
+        const values = data.objects.map(object => object.style.strokeWidth)
+        const description = ids.map((id, i) => `${names[id]} 的线宽为 ${values[i]}`).join('，')
+        const thickest = ids.filter((_, i) => values[i] === Math.max(...values)).map(id => names[id]).join('、')
+        pieces = [ids.length === 1 ? `这次带入的是${names[ids[0]]}。` : `现在${thickest}最粗。`, `当前${description}。`, '我读的是这次勾选的图元。']
+      }
+      render()
+      el('question').focus({ preventScroll: true })
+      pieces.forEach((text, index) => {
+        const append = () => {
+          if (id !== work) return
+          reply.textContent += text
+          const log = el('transcript')
+          log.scrollTop = log.scrollHeight
+        }
+        if (index === 0) append()
+        else setTimeout(append, index * 280)
+      })
+    }
+
+    el('catalog-toggle').addEventListener('click', () => { state.expanded = !state.expanded; render() })
+    for (const input of sources) input.addEventListener('change', () => {
+      const id = input.dataset.source
+      if (input.checked) {
+        state.picked.add(id)
+        state.lastPicked = id
+      } else {
+        state.picked.delete(id)
+        if (state.lastPicked === id) state.lastPicked = [...state.picked].at(-1) ?? null
+      }
+      state.located = []
+      state.notice = ''
+      render()
+      if (input.checked) revealPicked(id)
+    })
+    for (const button of document.querySelectorAll('[data-jump]')) button.addEventListener('click', () => glimpseSource(button.dataset.jump))
+    el('remove-source').addEventListener('click', () => { clearPicks(); state.notice = ''; render(); el('question').focus() })
+    el('remove-new').addEventListener('click', () => { state.fresh = false; state.notice = ''; render(); el('question').focus() })
+    el('locate').addEventListener('click', () => locate(['a', 'b']))
+    el('locate-third').addEventListener('click', () => locate(['c']))
+    for (const node of objects) {
+      const select = () => { state.selected = node.dataset.object; state.located = []; render() }
+      node.addEventListener('click', select)
+      if (node.tagName.toLowerCase() === 'g') node.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select() }
+      })
+    }
+    for (const button of pages) button.addEventListener('click', () => choosePage(Number(button.dataset.page)))
+    el('close').addEventListener('click', () => {
+      work++; composing = false
+      state.open = state.expanded = state.fresh = false
+      clearPicks()
+      state.notice = ''
+      el('question').value = ''
+      render()
+      el('launcher').focus({ preventScroll: true })
+    })
+    el('panel').addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !event.isComposing && !composing) { event.preventDefault(); el('close').click() }
+    })
+    el('launcher').addEventListener('click', () => { state.open = true; render(); el('question').focus({ preventScroll: true }) })
+    el('question').addEventListener('input', render)
+    el('question').addEventListener('compositionstart', () => { composing = true; render() })
+    el('question').addEventListener('compositionend', () => { composing = false; render() })
+    el('online').addEventListener('change', render)
+    el('composer').addEventListener('submit', event => {
+      event.preventDefault()
+      if (el('send').disabled) return
+      const data = draftPacket()
+      if (!el('online').checked) { send(data); return }
+      reviewed = data
+      el('payload').textContent = JSON.stringify(data.model, null, 2)
+      el('review').showModal()
+      el('review-cancel').focus()
+    })
+    el('review').addEventListener('close', () => { reviewed = undefined })
+    el('review-cancel').addEventListener('click', () => el('review').close())
+    el('review-confirm').addEventListener('click', () => {
+      const data = reviewed
+      el('review').close()
+      if (data) send(data)
+    })
+    el('widen').addEventListener('click', () => { state.width = state.width === 3 ? 12 : 3; render() })
+    el('remove-object').addEventListener('click', () => {
+      state.deleted = !state.deleted
+      state.notice = ''
+      if (state.deleted && state.selected === 'b') state.selected = null
+      render()
+    })
+    el('add-draft').addEventListener('click', () => { state.fresh = !state.fresh; render() })
+    el('theme').addEventListener('click', () => {
+      const dark = document.documentElement.dataset.theme !== 'dark'
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+      el('theme').setAttribute('aria-pressed', String(dark))
+      el('theme').textContent = dark ? '亮色' : '暗色'
+    })
+    el('reset').addEventListener('click', () => {
+      work++; state = initial(); composing = false
+      el('question').value = ''; el('online').checked = false
+      el('additional-turns').replaceChildren()
+      for (const turn of document.querySelectorAll('.turn.trace')) turn.classList.remove('trace')
+      el('transcript').scrollTop = 0
+      render()
+    })
+    render()
+  </script>
+</body>
+</html>
