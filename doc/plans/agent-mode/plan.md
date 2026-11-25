@@ -1,6 +1,6 @@
 # Agent Mode · 实施计划
 
-> **状态：首批目标、v2 独立 UI 预览和前两批接线已获准继续。** A1.3 已接入正式页面并回归，下一个停点是 A1.4 综合验收。证据见[验证记录](results.md)。
+> **状态：A1.4 导出收尾已通过参赛者验收。** v2 独立 UI 预览已获批；DeepSeek 本机试验单独记录。证据及未验证项见[验证记录](results.md)。
 
 **目标：** 第一批交付用户唤起、右键就地输入并累积多个交互标记、原位预览并受限保留的离线闭环。
 
@@ -55,7 +55,7 @@
 
 ### A1.4 · 回归与停点
 
-依次运行 `npm.cmd run typecheck`、`npm.cmd run test:unit`、`npm.cmd run test:e2e`、`npm.cmd run build`。用生产构建已加载后断网复演，检查无外发、SVG/PDF/PPTX 与项目存档不包含未保留的建议，核对 [`validation.md`](validation.md)。把环境、命令、通过数、失败、人工/未测项、样例来源与许可证记到本目录 `results.md`。交参赛者审核后停；提交需遵循参赛者另行明确的授权，不推送或合并。
+用 `tests/e2e/agent-document-export.spec.ts` 从正式页面下载 PDF、PPTX，逐一检查建议前、待保留、保留后与撤销后的样式、页尺寸及底稿边界。再跑 `npm.cmd run typecheck`、`npm.cmd run test:unit`、`npm.cmd run test:e2e`、`npm.cmd run build`。生产构建加载后断网复演，检查无外发以及 JSON、SVG、PDF、PPTX 不包含未保留建议；记录未测项，交参赛者审核后停。提交需参赛者另行明确授权，不推送或合并。
 
 ## 后续批次（不许借此提前实现）
 

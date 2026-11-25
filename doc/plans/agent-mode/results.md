@@ -51,3 +51,18 @@
 - 参赛者确认单次定位画布元素、Agent 读取对应元素可用。另反馈在线回复的「不会直接改图」在保留后仍显示，与下方的「已保留」容易混淆；不据此宣告其余验收项通过。
 - 应用结果移到回复顶部：成功写入显示「已应用到画布」，原话标作「应用前的建议」；不保留显示「未应用，画布未改动」。DeepSeek 提示词只要求它描述建议，不代替应用宣布执行状态。保留、撤销与写入规则不变。
 - 先新增保留与不保留文案断言，两条本地浏览器用例按预期失败。改动后实跑 DeepSeek 端到端 1 项通过，核对保留后提示、下载件和一次撤销。该次实测回复使用「建议」表述；截图 `.cache/agent-a1-review/deepseek-applied.png`。另复跑类型检查、182 项单测、91 项默认浏览器测试（1 项在线按设计跳过）和构建，均通过；Vite 提醒不变。
+
+## A1.4 · PDF/PPTX 导出收尾
+
+**状态：导出回归已核验，参赛者从本机服务试用后确认测试通过。** 基线 `ea7f822`，只加测试和记录，未改生产代码，不调用 DeepSeek，不进入 D 或多轮上下文。本批为现有行为补验证，不把通过的导出用例记成生产缺陷的修复。
+
+| 验证 | 证据 |
+| --- | --- |
+| 正式下载 · PDF | `tests/e2e/agent-document-export.spec.ts` 走正式导出入口，下载四次当前页 PDF。检查 `200×300 pt`、原文仍可读，解析嵌入的编辑层像素。待保留与一次跨页撤销后的编辑层均与原始一致；保留后前两条为蓝色虚线，第三条仍是原来的实线。 |
+| 正式下载 · PPTX | 从仓库自有 `standard.pptx` 导入，添加原生矩形与箭头，下载四次当前页 PPTX。检查 `720×540 pt`、静态底稿不变，按关系定位箭头图片并检查像素；另解析 OOXML 确认矩形仍是原生形状，其蓝色虚线只有保留后才写入。未选箭头的图片字节不变，撤销后还原。 |
+| 生产构建与独立复核 | Windows / Chrome `158.0.8127.36`，`vite preview` 加载 `dist` 后断网，两个导出用例和五个 Agent 闭环用例共 **7 项通过**；未出现外部 HTTP(S) 或 Agent API 请求。PyMuPDF `1.27.2.3` 重渲染四份 PDF 并核对原文；本机 PowerPoint `16.0` 以只读方式打开四份 PPTX 并导出 PNG。两种独立渲染中，待保留、撤销后的画面均与基线逐像素一致，保留后只有两处目标样式变化。 |
+| 全量回归 | Windows / Node `22.19.0` / npm `10.9.3`。`npm.cmd run typecheck`、`npm.cmd run test:unit`（**182 项**）、`npm.cmd run test:e2e -- --reporter=dot`（**93 项通过，1 项在线按设计跳过**）、`npm.cmd run build` 均通过；保留既有 Vite 包大小及未来 `native` 配置加载器提醒。 |
+
+**复现与审阅件：** `npm.cmd run test:e2e -- agent-document-export.spec.ts --reporter=dot`。本机生产构建实际下载件整理在 `.cache/agent-a14-qa/pdf/`、`.cache/agent-a14-qa/pptx/`，文件名为 `before`（原始）、`pending`（待保留）、`kept`（保留）、`undone`（撤销），各附 `original.canvas.json`、`kept.canvas.json`。独立渲染对照位于 `.cache/agent-a14-qa/native/`。材料来自仓库[自有测试夹具](../../../tests/fixtures/documents/README.md)，无业务数据、无外借素材；PyMuPDF、Pillow 和 PowerPoint 只用于本机核对，未加入项目依赖。
+
+**不在这轮结论内：** Windows 中文输入法真实候选窗未人工验证（合成输入回归已通过）。未扩大 Agent 写权限或外发范围。
