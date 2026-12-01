@@ -13,6 +13,7 @@ export type AgentModelRequest = Readonly<{
   instruction: string
   interactions: readonly Readonly<{ text: string; refs: readonly string[] }>[]
   objects: readonly ModelObject[]
+  historySelection?: readonly string[]
 }>
 
 export type AgentContext = Readonly<{
@@ -23,7 +24,7 @@ export type AgentContext = Readonly<{
 }>
 
 type ContextError = 'unknown-page' | 'out-of-scope' | 'unknown-object' | 'unsupported-object' |
-  'invalid-selection' | 'invalid-instruction' | 'limit-exceeded'
+  'invalid-selection' | 'invalid-instruction' | 'limit-exceeded' | 'mixed-targets'
 type ContextResult = { ok: true; context: AgentContext } | { ok: false; code: ContextError }
 
 /** A1 recognizes only explicit demo instructions; supplemental text is not interpreted as permission. */
@@ -34,15 +35,17 @@ export function demoStyleTargets(request: AgentModelRequest): readonly string[] 
   return [...new Set(edit.flatMap(({ refs }) => refs))]
 }
 
-export function buildAgentContext(project: CanvasScene, address: SceneAddress, marks: readonly AgentInteraction[], instruction: string): ContextResult {
+export function buildAgentContext(project: CanvasScene, address: SceneAddress, marks: readonly AgentInteraction[], instruction: string, historyIds: readonly string[] = []): ContextResult {
   const located = locateScene(project, address)
   if (!located) return { ok: false, code: 'unknown-page' }
+  if (historyIds.length && marks.length) return { ok: false, code: 'mixed-targets' }
   if (marks.length > maxInteractions) return { ok: false, code: 'limit-exceeded' }
-  if (instruction.length > maxInstruction || (!instruction.trim() && !marks.length)) return { ok: false, code: 'invalid-instruction' }
+  if (instruction.length > maxInstruction || (!instruction.trim() && !marks.length && !historyIds.length)) return { ok: false, code: 'invalid-instruction' }
 
   const targets = new Map<string, AgentContext['targets'][number]>()
   const interactions: { text: string; refs: string[] }[] = []
-  for (const mark of marks) {
+  const inputs = historyIds.length ? [{ address, objectIds: historyIds, text: 'history' }] : marks
+  for (const mark of inputs) {
     if (mark.address.projectId !== address.projectId || mark.address.pageId !== address.pageId) return { ok: false, code: 'out-of-scope' }
     if (!mark.text.trim() || mark.text.length > maxInstruction) return { ok: false, code: 'invalid-instruction' }
     if (mark.objectIds.length > maxObjects) return { ok: false, code: 'limit-exceeded' }
@@ -63,7 +66,8 @@ export function buildAgentContext(project: CanvasScene, address: SceneAddress, m
     interactions.push({ text: mark.text.trim(), refs })
   }
   const local = [...targets.values()]
-  const request: AgentModelRequest = { instruction: instruction.trim(), interactions,
+  const request: AgentModelRequest = { instruction: instruction.trim(), interactions: historyIds.length ? [] : interactions,
+    ...(historyIds.length ? { historySelection: interactions[0].refs } : {}),
     objects: local.map(({ ref, type, style }) => ({ ref, type, style: { ...style } })) }
   return { ok: true, context: { address: { ...address }, targets: local, writableRefs: demoStyleTargets(request), request } }
 }

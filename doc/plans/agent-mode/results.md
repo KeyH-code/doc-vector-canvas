@@ -66,3 +66,7 @@
 **复现与审阅件：** `npm.cmd run test:e2e -- agent-document-export.spec.ts --reporter=dot`。本机生产构建实际下载件整理在 `.cache/agent-a14-qa/pdf/`、`.cache/agent-a14-qa/pptx/`，文件名为 `before`（原始）、`pending`（待保留）、`kept`（保留）、`undone`（撤销），各附 `original.canvas.json`、`kept.canvas.json`。独立渲染对照位于 `.cache/agent-a14-qa/native/`。材料来自仓库[自有测试夹具](../../../tests/fixtures/documents/README.md)，无业务数据、无外借素材；PyMuPDF、Pillow 和 PowerPoint 只用于本机核对，未加入项目依赖。
 
 **不在这轮结论内：** Windows 中文输入法真实候选窗未人工验证（合成输入回归已通过）。未扩大 Agent 写权限或外发范围。
+
+## FU · 对话图元目录
+
+正式界面已接入 v2.1。跨轮次勾选在发送时重新读取当前图元，历史引用不发放写权限。浏览器断网实测两轮标记、同条消息复用、来源回看及只读回复。类型检查、182 项单测和 6 项 Agent 浏览器测试通过。新增历史引用的真实 DeepSeek 请求未实测。

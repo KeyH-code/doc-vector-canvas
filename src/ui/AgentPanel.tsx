@@ -13,6 +13,7 @@ function explainError(code: string) {
   switch (code) {
     case 'editor-busy': return '请先结束正在进行的画布操作。'
     case 'unsupported-object': return '首批仅支持形状、线和箭头，不会从选区中跳过其他图元。'
+    case 'mixed-targets': return '请分别发送历史图元和新交互。'
     case 'limit-exceeded': return '一条消息最多带 4 次交互、共 16 个图元。'
     case 'missing-targets': case 'unknown-object': return '这些图元已找不到，无法定位或修改。'
     case 'invalid-instruction': return '请输入内容，单项最多 1000 字。'
@@ -34,6 +35,7 @@ function objectNames(objects: readonly CanvasObject[]) {
 export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onClose: () => void; label: Label }) {
   const [instruction, setInstruction] = useState('')
   const [feedback, setFeedback] = useState('')
+  const [catalog, setCatalog] = useState(false)
   const [online, setOnline] = useState(false)
   const [review, setReview] = useState<AgentOnlineReview>()
   const input = useRef<HTMLTextAreaElement>(null)
@@ -65,6 +67,7 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
 
   function sent() {
     setInstruction('')
+    setCatalog(false)
     setFeedback('')
     input.current?.focus({ preventScroll: true })
   }
@@ -90,6 +93,8 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
     }}>交互 {mark.number} · {label(mark)}</button>
   }
 
+  const historyIds = agent.historyIds ?? []
+  const catalogNames = objectNames(agent.objects)
   const preview = agent.preview?.view
   const names = preview && objectNames(preview.before.objects)
   const styleLabel = (value: CanvasObject | undefined) => {
@@ -107,14 +112,39 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
       <span className="agent-badge">{online ? 'DeepSeek 在线' : '本地模拟'}</span>
       <button className="agent-button agent-close" type="button" aria-label="关闭 Agent" onClick={onClose}><Icon name="close" /></button>
     </header>
+    <div className="agent-catalog">
+      {!!agent.conversation.length && <>
+        <button type="button" className="agent-button agent-catalog-toggle" aria-expanded={catalog} aria-controls="agent-catalog-entries"
+          onClick={() => setCatalog(value => !value)}>本次对话的图元 · {agent.conversation.length}</button>
+        {catalog && <ul id="agent-catalog-entries" aria-label="本次对话的图元">{agent.conversation.map(item => {
+          const name = catalogNames.get(item.id), checked = historyIds.includes(item.id)
+          return <li key={item.id}>
+            <label><input type="checkbox" checked={checked} disabled={!name && !checked} onChange={() => {
+              const result = agent.toggleHistory(item.id)
+              setFeedback(result.ok ? '' : explainError(result.code))
+            }} />{name ?? '图元已删除'}</label>
+            <span>{item.turns.map(number => <button className="agent-chip" type="button" key={number} onClick={() => {
+              const node = document.getElementById('agent-turn-' + number)
+              follow.current = false
+              node?.focus({ preventScroll: true })
+              node?.scrollIntoView({ block: 'nearest' })
+            }}>第 {number} 轮</button>)}</span>
+          </li>
+        })}</ul>}
+      </>}
+    </div>
     <div className="agent-transcript" ref={transcript} role="log" aria-label="对话记录" aria-live="off" onScroll={event => {
       const log = event.currentTarget
       follow.current = log.scrollHeight - log.clientHeight - log.scrollTop < 25
     }}>
       {!agent.turns.length && <div className="agent-intro"><b>直接对选中的图元说话</b><p>右键已选图元，在画布上输入并确认。每次确认添加一个标记，可以积累多次再一起发送。</p></div>}
-      {agent.turns.map(turn => <div className="agent-turn" key={turn.id}>
+      {agent.turns.map((turn, index) => <div className="agent-turn" key={turn.id} tabIndex={-1} id={"agent-turn-" + (index + 1)}>
         <div className="agent-person"><span>你</span><div className="agent-bubble agent-user">
           {turn.marks.map(mark => <div className="agent-interaction" key={mark.number}>{chip(mark)}<span>{mark.text}</span></div>)}
+          {turn.history && <button type="button" className="agent-chip" onClick={() => {
+            const result = agent.locate(turn.history!)
+            setFeedback(result.ok ? '' : explainError(result.code))
+          }}>历史图元 · {turn.history.objectIds.length} 项</button>}
           {turn.instruction && <p>{turn.instruction}</p>}
         </div></div>
         <div className="agent-person"><span>Agent · {turn.mode === 'deepseek' ? 'DeepSeek 在线' : '本地模拟'}</span><div className="agent-bubble" aria-busy={turn.status === 'streaming'}>
@@ -143,6 +173,9 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
       </div>)}
     </div>
     <form className="agent-composer" onSubmit={submit} onMouseDown={event => holdComposition(event, composing.current)}>
+      {!!historyIds.length && <div className="agent-history-pending" aria-label="待发送的历史图元">{historyIds.map(id =>
+        <button key={id} type="button" className="agent-chip" onClick={() => agent.toggleHistory(id)}
+          aria-label={"移除 " + (catalogNames.get(id) ?? '已删除图元')}>{catalogNames.get(id) ?? '已删除图元'} ×</button>)}</div>}
       {!!agent.drafts.length && <div className="agent-tray" ref={tray} aria-label="待发送的画布交互">
         {agent.drafts.map(mark => <div className="agent-interaction" key={mark.number}>
           {chip(mark)}<span title={mark.text}>{mark.text}</span>
@@ -158,7 +191,7 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
         onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
         onChange={event => setInstruction(event.target.value)} />
       <div className="agent-composer-footer"><small>{agent.drafts.length ? `${agent.drafts.length} 次交互待发送` : '右键已选图元可就地输入'} · {online ? '确认后联网' : '不联网'}</small>
-        <button type="submit" className="agent-button agent-primary" disabled={!!agent.quick || (!instruction.trim() && !agent.drafts.length)}><Icon name="send" />{online ? '核对并发送' : '发送'}</button>
+        <button type="submit" className="agent-button agent-primary" disabled={!!agent.quick || (!instruction.trim() && !agent.drafts.length && !historyIds.length)}><Icon name="send" />{online ? '核对并发送' : '发送'}</button>
       </div>
       {deepSeekTrialEnabled && <label className="agent-online-option"><input type="checkbox" checked={online} onChange={event => setOnline(event.target.checked)} />DeepSeek 在线试验（仅使用原创或获授权小样）</label>}
     </form>

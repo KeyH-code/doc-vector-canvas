@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { streamDeepSeek } from '../agent/deepSeekSource'
-import { createAgentInteraction, type AgentInteractionState, type AgentOnlineReview } from '../agent/interaction'
+import { conversationObjects, createAgentInteraction, type AgentInteractionState, type AgentOnlineReview } from '../agent/interaction'
 import type { AgentInteraction } from '../agent/selectionContext'
 import type { ObjectChanges, SceneCommand } from '../core/commands'
 import { captureSelection, isConnector, offsetCopies } from '../core/connections'
@@ -98,7 +98,7 @@ export function useEditor(theme: 'light' | 'dark') {
     agent.interrupt()
   }
 
-  function locateAgentMark(mark: AgentInteraction) {
+  function locateAgentMark(mark: Pick<AgentInteraction, 'address' | 'objectIds'>) {
     return agentAction(() => {
       if (propertyPreview.current || surface.current?.hasPendingEdit()) return { ok: false, code: 'editor-busy' } as const
       const { scene: project } = sessionRef.current.history
@@ -251,8 +251,10 @@ export function useEditor(theme: 'light' | 'dark') {
   }, [scene, agentState.preview])
   useLayoutEffect(() => {
     const locate = agentLocation?.pageId === (pageId ?? null) ? agentLocation : undefined
-    surface.current!.setAgentHighlight(agentState.quick?.objectIds ?? locate?.ids ?? [], !!locate && !agentState.quick)
-  }, [scene, pageId, agentLocation, agentState.quick])
+    const history = agentState.historyIds
+    surface.current!.setAgentHighlight(agentState.quick?.objectIds ?? locate?.ids ?? history ?? [],
+      !!locate && !agentState.quick, !locate && !agentState.quick ? history?.at(-1) : undefined)
+  }, [scene, pageId, agentLocation, agentState.quick, agentState.historyIds])
   useLayoutEffect(() => {
     const colors = getComputedStyle(document.documentElement)
     surface.current!.setSelectionColors(colors.getPropertyValue('--selection').trim(), colors.getPropertyValue('--sheet').trim())
@@ -617,6 +619,8 @@ export function useEditor(theme: 'light' | 'dark') {
     selectFromNavigator, locateFromNavigator,
     hasPendingProperties, isComposing: () => surface.current?.isComposing() ?? false,
     agent: { ...agentState, generation: projectGeneration.current, anchor: agentAnchor, location: agentLocation, openInput: openAgentInput,
+      conversation: conversationObjects(agentState.turns, { projectId: project.id, pageId: pageId ?? null }), objects: scene.objects,
+      toggleHistory: (id: string) => agentAction(() => { setAgentLocation(undefined); return agent.toggleHistory(id) }),
       confirmDraft: (text: string) => agentAction(() => agent.confirmDraft(text)), locate: locateAgentMark,
       send: (text: string) => agentAction(() => agent.send(text)), cancelDraft: agent.cancelDraft, removeDraft: agent.removeDraft,
       prepareOnline: (text: string) => agentAction(() => agent.prepareOnline(text)), cancelOnline: agent.cancelOnline,

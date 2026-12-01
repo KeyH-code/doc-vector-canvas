@@ -241,7 +241,7 @@ button:focus-visible { outline: 2px solid var(--selection); outline-offset: 2px;
 .agent-button:disabled { opacity: .58; }
 .agent-button.agent-primary { border-color: var(--accent); background: var(--accent); color: var(--sheet); font-weight: 650; }
 .agent-button.agent-primary:hover:not(:disabled) { background: var(--accent); filter: brightness(.92); }
-.agent-panel { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; margin: 8px 10px 8px 0; border: 1px solid var(--active-line); border-radius: 14px; background: var(--surface); box-shadow: 0 8px 22px #2b222320; }
+.agent-panel { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; margin: 8px 10px 8px 0; border: 1px solid var(--active-line); border-radius: 14px; background: var(--surface); box-shadow: 0 8px 22px #2b222320; }
 .agent-head { display: flex; align-items: center; gap: 8px; padding: 11px; border-bottom: 1px solid var(--line); }
 .agent-head h2, .agent-quick h2 { margin: 0; font-size: 16px; line-height: 1.2; }
 .agent-heading { flex: 1; min-width: 0; }
@@ -249,6 +249,11 @@ button:focus-visible { outline: 2px solid var(--selection); outline-offset: 2px;
 .agent-emblem { display: grid; place-items: center; flex: none; width: 33px; height: 33px; border: 1px solid var(--active-line); border-radius: 9px; color: var(--accent); background: var(--active-bg); }
 .agent-badge { padding: 2px 6px; border: 1px solid var(--line); border-radius: 5px; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .agent-close { padding-inline: 5px; }
+.agent-catalog { min-width: 0; padding: 0 10px; }
+.agent-catalog-toggle { margin-top: 7px; }
+.agent-catalog ul { max-height: min(20vh, 136px); overflow: auto; padding: 4px; margin: 3px 0; list-style: none; }
+.agent-catalog li { display: flex; justify-content: space-between; gap: 5px; padding: 3px; }
+.agent-catalog li span, .agent-history-pending { display: flex; flex-wrap: wrap; gap: 4px; }
 .agent-transcript { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 10px; }
 .agent-intro, .agent-bubble { padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--sheet); overflow-wrap: anywhere; }
 .agent-bubble { display: grid; gap: 6px; }

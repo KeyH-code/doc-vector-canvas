@@ -114,6 +114,7 @@ export class FabricSurface {
   private activePointer?: number
   private idleWaiters: (() => void)[] = []
   private agentHighlighted: readonly string[] = []
+  private agentRecent?: string
 
   constructor(element: HTMLCanvasElement, host: HTMLElement, private readonly events: {
     commit: (commands: readonly SceneCommand[]) => void
@@ -431,10 +432,18 @@ export class FabricSurface {
     return { left, top, width: right - left, height: bottom - top }
   }
 
-  setAgentHighlight(ids: readonly string[], locate: boolean) {
+  setAgentHighlight(ids: readonly string[], locate: boolean, recent?: string) {
     if (!ids.length && !this.agentHighlighted.length) return
+    const newlyChecked = recent && !this.agentHighlighted.includes(recent)
     this.agentHighlighted = ids
-    const fit = locate && ids.length ? fitViewport(this.size, this.contentBounds(ids)) : undefined
+    this.agentRecent = recent
+    let fit = locate && ids.length ? fitViewport(this.size, this.contentBounds(ids)) : undefined
+    if (!fit && newlyChecked && recent && this.viewport && this.objects.has(recent)) {
+      const box = this.contentBounds([recent])
+      const start = worldToView(this.viewport, this.size, { x: box.left, y: box.top })
+      const end = worldToView(this.viewport, this.size, { x: box.left + box.width, y: box.top + box.height })
+      if (start.x < 0 || start.y < 0 || end.x > this.size.width || end.y > this.size.height) fit = fitViewport(this.size, box)
+    }
     if (fit) this.showViewport(fit)
     else this.canvas.requestRenderAll()
   }
@@ -450,6 +459,7 @@ export class FabricSurface {
     const pad = 5 / zoom
     for (const id of this.agentHighlighted) {
       const box = this.objects.get(id)?.view.getBoundingRect()
+      ctx.lineWidth = (id === this.agentRecent ? 3 : 2) / zoom
       if (box) ctx.strokeRect(box.left - pad, box.top - pad, box.width + pad * 2, box.height + pad * 2)
     }
     ctx.restore()

@@ -20,6 +20,7 @@ export type AgentTurn = Readonly<{
   mode: 'local' | 'deepseek'
   instruction: string
   marks: readonly AgentDraft[]
+  history?: DraftScope
   text: string
   status: 'streaming' | 'complete' | 'preview' | 'kept' | 'discarded' | 'cancelled' | 'failed'
   error?: string
@@ -28,11 +29,25 @@ export type AgentInteractionState = Readonly<{
   quick?: DraftScope
   drafts: readonly AgentDraft[]
   turns: readonly AgentTurn[]
+  historyIds?: readonly string[]
   preview?: Readonly<{ turnId: number; view: AgentPreview }>
 }>
 
 type Source = (request: AgentModelRequest, signal: AbortSignal) => AsyncIterable<unknown>
 export type AgentOnlineReview = Readonly<{ payload: string }>
+export function conversationObjects(turns: readonly AgentTurn[], address: SceneAddress) {
+  const entries = new Map<string, { id: string; turns: number[] }>()
+  for (const [index, turn] of turns.entries()) for (const mark of turn.marks) {
+    if (mark.address.pageId !== address.pageId || mark.address.projectId !== address.projectId) continue
+    for (const id of mark.objectIds) {
+      const item = entries.get(id) ?? { id, turns: [] }
+      if (item.turns.at(-1) !== index + 1) item.turns.push(index + 1)
+      entries.set(id, item)
+    }
+  }
+  return [...entries.values()]
+}
+
 type Scope = NonNullable<ReturnType<typeof createAgentEditScope>>
 type Candidate = Extract<ReturnType<Scope['preview']>, { ok: true }>
 
@@ -60,14 +75,15 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
     publish({ ...next, turns: next.turns.map(turn => turn.id === turnId ? { ...turn, ...patch } : turn) })
   }
 
-  function invalidate(clearDrafts = false) {
+  function invalidate(clearDrafts = false, clearHistory = clearDrafts) {
     const turnId = active?.turnId ?? state.preview?.turnId
     const abort = active?.abort
     active = candidate = undefined
     online = undefined
     abort?.abort()
-    if (turnId === undefined && !state.quick && !(clearDrafts && state.drafts.length)) return
-    const next = { ...state, quick: undefined, preview: undefined, drafts: clearDrafts ? [] : state.drafts }
+    if (turnId === undefined && !state.quick && !(clearDrafts && state.drafts.length) && !(clearHistory && state.historyIds?.length)) return
+    const next = { ...state, quick: undefined, preview: undefined, drafts: clearDrafts ? [] : state.drafts,
+      historyIds: clearHistory ? undefined : state.historyIds }
     if (turnId === undefined) publish(next)
     else changeTurn(turnId, { status: 'cancelled' }, next)
   }
@@ -76,12 +92,13 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
     const replaced = current.projectGeneration !== next.projectGeneration || current.address.projectId !== next.address.projectId
     const resetScope = current.history !== next.history || current.address.pageId !== next.address.pageId
     const interrupted = !sameSelection(current.selection, next.selection) || (!current.blocked && next.blocked)
+    const pageChanged = current.address.pageId !== next.address.pageId
     current = next
     if (replaced) {
       invalidate(true)
       draftNumber = 0
       if (state.turns.length) publish({ drafts: [], turns: [] })
-    } else if (resetScope || interrupted) invalidate(resetScope)
+    } else if (resetScope || interrupted) invalidate(resetScope, pageChanged)
   }
 
   function beginDraft() {
@@ -115,18 +132,29 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
     publish({ ...state, drafts: state.drafts.filter(draft => draft.number !== number) })
   }
 
+  function toggleHistory(id: string) {
+    if (current.blocked) return fail('editor-busy')
+    const ids = state.historyIds ?? []
+    const already = ids.includes(id)
+    if (!already && !conversationObjects(state.turns, current.address).some(entry => entry.id === id)) return fail('unknown-object')
+    if (!already && ids.length >= 16) return fail('limit-exceeded')
+    online = undefined
+    publish({ ...state, historyIds: already ? ids.filter(item => item !== id) : [...ids, id] })
+    return success
+  }
+
   function send(instruction: string) {
     if (current.blocked || state.quick) return fail('editor-busy')
     const { address, history } = current
     const marks = state.drafts
-    const built = buildAgentContext(history.scene, address, marks, instruction)
+    const built = buildAgentContext(history.scene, address, marks, instruction, state.historyIds)
     if (!built.ok) return fail(built.code)
     return startTurn(built.context, marks, 'local', stream)
   }
 
   function prepareOnline(instruction: string) {
     if (current.blocked || state.quick) return fail('editor-busy')
-    const built = buildAgentContext(current.history.scene, current.address, state.drafts, instruction)
+    const built = buildAgentContext(current.history.scene, current.address, state.drafts, instruction, state.historyIds)
     if (!built.ok) return fail(built.code)
     const review = Object.freeze({ payload: JSON.stringify(built.context.request, null, 2) })
     online = { review, context: built.context, marks: state.drafts }
@@ -145,12 +173,13 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
   }
 
   function startTurn(context: AgentContext, marks: readonly AgentDraft[], mode: AgentTurn['mode'], source: Source) {
+    const history = state.historyIds?.length ? { address: context.address, objectIds: state.historyIds } : undefined
     const scope = createAgentEditScope(current.history, context)
     invalidate()
     const turnId = ++turnNumber, abort = new AbortController()
     const work = active = { turnId, abort }
-    publish({ ...state, drafts: [], turns: [...state.turns, {
-      id: turnId, mode, instruction: context.request.instruction, marks, text: '', status: 'streaming',
+    publish({ ...state, drafts: [], historyIds: undefined, turns: [...state.turns, {
+      id: turnId, mode, instruction: context.request.instruction, marks, history, text: '', status: 'streaming',
     }] })
 
     async function receive() {
@@ -197,6 +226,6 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
     return { ...success, history: result.history }
   }
 
-  return { sync, beginDraft, confirmDraft, cancelDraft, removeDraft, send, prepareOnline, cancelOnline, sendOnline, discard, keep,
+  return { sync, toggleHistory, beginDraft, confirmDraft, cancelDraft, removeDraft, send, prepareOnline, cancelOnline, sendOnline, discard, keep,
     interrupt: () => invalidate(), close: () => invalidate(true) }
 }
