@@ -9,7 +9,9 @@ import { redo, submitPage, undo } from '../core/history'
 import { imageAssetBytes, maxProjectImageBytes, type ImageAsset } from '../core/imageAssets'
 import type { CanvasObject, CanvasScene } from '../core/scene'
 import { locateScene } from '../core/sceneGraph'
-import type { PdfReader } from '../document/pdfImport'
+import { pdfRegionText, type PdfReader } from '../document/pdfImport'
+import type { SourceReference } from '../agent/sourceReference'
+import type { ScenePoint } from '../core/geometry'
 import type { PageReader } from '../document/pageReader'
 import { importPptx, pptxMime, preparePptx } from '../document/pptxImport'
 import { selectionSvg } from '../export/selectionSvg'
@@ -66,6 +68,11 @@ export function useEditor(theme: 'light' | 'dark') {
   const host = useRef<HTMLDivElement>(null)
   const [agentState, setAgentState] = useState<AgentInteractionState>({ drafts: [], turns: [] })
   const [agentAnchor, setAgentAnchor] = useState<{ x: number; y: number; trigger: HTMLElement }>()
+  const [agentPicking, setAgentPicking] = useState(false)
+  const [agentSourceLocation, setAgentSourceLocation] = useState<SourceReference>()
+  const [agentSourceError, setAgentSourceError] = useState('')
+  const [agentReadingSource, setAgentReadingSource] = useState(false)
+  const sourceRequest = useRef(0)
   const [agentLocation, setAgentLocation] = useState<{ pageId: string | null; ids: readonly string[]; missing: number }>()
   const [agent] = useState(() => createAgentInteraction({ history: session.history,
     address: { projectId: session.history.scene.id, pageId: null }, projectGeneration: 0, selection: [], blocked: false }, setAgentState))
@@ -88,8 +95,17 @@ export function useEditor(theme: 'light' | 'dark') {
     if (result.ok) setAgentAnchor({ x, y, trigger })
   }
 
+  function cancelAgentPicker() {
+    sourceRequest.current++
+    setAgentPicking(false)
+    setAgentReadingSource(false)
+  }
+
   function clearAgentDrawing() {
     surface.current?.setAgentPreview()
+    cancelAgentPicker()
+    setAgentSourceLocation(undefined)
+    setAgentSourceError('')
     setAgentLocation(undefined)
   }
 
@@ -109,6 +125,61 @@ export function useEditor(theme: 'light' | 'dark') {
       setAgentLocation({ pageId: mark.address.pageId, ids, missing: mark.objectIds.length - ids.length })
       return { ok: true } as const
     })
+  }
+
+  function startAgentSource() {
+    return agentAction(() => {
+      const project = sessionRef.current.history.scene, document = project.document
+      const index = document?.pages.findIndex(page => page.id === activePage.current) ?? -1
+      const page = document?.pages[index]
+      if (propertyPreview.current || surface.current?.hasPendingEdit() || reading || importing || agentState.quick) return { ok: false, code: 'editor-busy' } as const
+      if (!document || !page || hiddenBackgrounds.has(page.id)) return { ok: false, code: 'source-hidden' } as const
+      setAgentSourceError('')
+      cancelAgentPicker()
+      if (document.source.kind === 'pdf') {
+        setAgentPicking(true)
+        return { ok: true } as const
+      }
+      if (!page.text) return { ok: false, code: 'source-empty' } as const
+      return agent.attachSource({ address: { projectId: project.id, pageId: page.id }, number: index + 1, text: page.text })
+    })
+  }
+
+  async function finishAgentSource(start: ScenePoint, end: ScenePoint) {
+    const project = sessionRef.current.history.scene, document = project.document
+    const index = document?.pages.findIndex(page => page.id === activePage.current) ?? -1
+    const page = document?.pages[index], reader = loadedDocument?.pdfReader
+    const drawn = surface.current?.worldRegion(start, end)
+    setAgentPicking(false)
+    if (!page || !reader || !drawn) return
+    const left = Math.max(0, drawn.left), top = Math.max(0, drawn.top)
+    const width = Math.min(page.width, drawn.left + drawn.width) - left
+    const height = Math.min(page.height, drawn.top + drawn.height) - top
+    if (width < 2 || height < 2) { setAgentSourceError('请框住底稿上的一段完整文字。'); return }
+    const bounds = { left, top, width, height }
+    const request = ++sourceRequest.current
+    setAgentReadingSource(true)
+    try {
+      const text = await pdfRegionText(reader, index, bounds)
+      if (request !== sourceRequest.current || activePage.current !== page.id) return
+      if (!text) { setAgentSourceError('框内没有可定位的完整文字。请框住整段文字；扫描页暂不支持。'); return }
+      const source = { address: { projectId: project.id, pageId: page.id }, number: index + 1, text, bounds }
+      const result = agentAction(() => agent.attachSource(source))
+      if (result.ok) setAgentSourceLocation(source)
+      else setAgentSourceError(result.code === 'source-length' ? '选中的原文超过 4000 字，请缩小区域。' : '画布已变化，请重新选择原文。')
+    } catch {
+      if (request === sourceRequest.current) setAgentSourceError('无法读取所选文字，请重试。')
+    } finally {
+      if (request === sourceRequest.current) setAgentReadingSource(false)
+    }
+  }
+
+  function locateAgentSource(source: SourceReference) {
+    const project = sessionRef.current.history.scene
+    if (project.id !== source.address.projectId || !source.address.pageId) return
+    selectPage(source.address.pageId)
+    if (hiddenBackgrounds.has(source.address.pageId)) togglePageBackground(source.address.pageId)
+    setAgentSourceLocation({ ...source })
   }
 
   function keepAgentPreview(turnId: number) {
@@ -255,6 +326,11 @@ export function useEditor(theme: 'light' | 'dark') {
     surface.current!.setAgentHighlight(agentState.quick?.objectIds ?? locate?.ids ?? history ?? [],
       !!locate && !agentState.quick, !locate && !agentState.quick ? history?.at(-1) : undefined)
   }, [scene, pageId, agentLocation, agentState.quick, agentState.historyIds])
+
+  useLayoutEffect(() => {
+    const location = agentSourceLocation?.address.pageId === pageId ? agentSourceLocation : undefined
+    surface.current?.setAgentRegion(location?.bounds, !!location && location !== agentState.source)
+  }, [pageId, agentSourceLocation, agentState.source])
   useLayoutEffect(() => {
     const colors = getComputedStyle(document.documentElement)
     surface.current!.setSelectionColors(colors.getPropertyValue('--selection').trim(), colors.getPropertyValue('--sheet').trim())
@@ -619,6 +695,9 @@ export function useEditor(theme: 'light' | 'dark') {
     selectFromNavigator, locateFromNavigator,
     hasPendingProperties, isComposing: () => surface.current?.isComposing() ?? false,
     agent: { ...agentState, generation: projectGeneration.current, anchor: agentAnchor, location: agentLocation, openInput: openAgentInput,
+      documentKind: canvasDocument?.source.kind, picking: agentPicking, sourceError: agentSourceError, readingSource: agentReadingSource,
+      startSource: startAgentSource, finishSource: finishAgentSource, cancelPicker: cancelAgentPicker, locateSource: locateAgentSource,
+      removeSource: () => { setAgentSourceLocation(undefined); setAgentSourceError(''); return agentAction(() => agent.attachSource()) },
       conversation: conversationObjects(agentState.turns, { projectId: project.id, pageId: pageId ?? null }), objects: scene.objects,
       toggleHistory: (id: string) => agentAction(() => { setAgentLocation(undefined); return agent.toggleHistory(id) }),
       confirmDraft: (text: string) => agentAction(() => agent.confirmDraft(text)), locate: locateAgentMark,

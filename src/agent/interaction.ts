@@ -1,6 +1,7 @@
 import type { SceneHistory } from '../core/history'
 import type { SceneAddress } from '../core/sceneGraph'
 import { createAgentEditScope, type AgentPreview } from './editProposal'
+import { maxAgentSourceLength, type SourceReference } from './sourceReference'
 import { streamLocalAgent } from './localSimulator'
 import { consumeAgentStream } from './replyStream'
 import { buildAgentContext, type AgentContext, type AgentInteraction, type AgentModelRequest } from './selectionContext'
@@ -21,6 +22,7 @@ export type AgentTurn = Readonly<{
   instruction: string
   marks: readonly AgentDraft[]
   history?: DraftScope
+  source?: SourceReference
   text: string
   status: 'streaming' | 'complete' | 'preview' | 'kept' | 'discarded' | 'cancelled' | 'failed'
   error?: string
@@ -30,6 +32,7 @@ export type AgentInteractionState = Readonly<{
   drafts: readonly AgentDraft[]
   turns: readonly AgentTurn[]
   historyIds?: readonly string[]
+  source?: SourceReference
   preview?: Readonly<{ turnId: number; view: AgentPreview }>
 }>
 
@@ -81,9 +84,9 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
     active = candidate = undefined
     online = undefined
     abort?.abort()
-    if (turnId === undefined && !state.quick && !(clearDrafts && state.drafts.length) && !(clearHistory && state.historyIds?.length)) return
+    if (turnId === undefined && !state.quick && !(clearDrafts && state.drafts.length) && !(clearHistory && (state.historyIds?.length || state.source))) return
     const next = { ...state, quick: undefined, preview: undefined, drafts: clearDrafts ? [] : state.drafts,
-      historyIds: clearHistory ? undefined : state.historyIds }
+      historyIds: clearHistory ? undefined : state.historyIds, source: clearHistory ? undefined : state.source }
     if (turnId === undefined) publish(next)
     else changeTurn(turnId, { status: 'cancelled' }, next)
   }
@@ -143,18 +146,27 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
     return success
   }
 
+  function attachSource(source?: SourceReference) {
+    if (current.blocked) return fail('editor-busy')
+    if (source && (source.address.projectId !== current.address.projectId || source.address.pageId !== current.address.pageId)) return fail('stale-context')
+    if (source && (!source.text.trim() || source.text.length > maxAgentSourceLength)) return fail('source-length')
+    invalidate()
+    publish({ ...state, source })
+    return success
+  }
+
   function send(instruction: string) {
     if (current.blocked || state.quick) return fail('editor-busy')
     const { address, history } = current
     const marks = state.drafts
-    const built = buildAgentContext(history.scene, address, marks, instruction, state.historyIds)
+    const built = buildAgentContext(history.scene, address, marks, instruction, state.historyIds, state.source?.text)
     if (!built.ok) return fail(built.code)
     return startTurn(built.context, marks, 'local', stream)
   }
 
   function prepareOnline(instruction: string) {
     if (current.blocked || state.quick) return fail('editor-busy')
-    const built = buildAgentContext(current.history.scene, current.address, state.drafts, instruction, state.historyIds)
+    const built = buildAgentContext(current.history.scene, current.address, state.drafts, instruction, state.historyIds, state.source?.text)
     if (!built.ok) return fail(built.code)
     const review = Object.freeze({ payload: JSON.stringify(built.context.request, null, 2) })
     online = { review, context: built.context, marks: state.drafts }
@@ -173,13 +185,14 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
   }
 
   function startTurn(context: AgentContext, marks: readonly AgentDraft[], mode: AgentTurn['mode'], source: Source) {
+    const reference = state.source
     const history = state.historyIds?.length ? { address: context.address, objectIds: state.historyIds } : undefined
     const scope = createAgentEditScope(current.history, context)
     invalidate()
     const turnId = ++turnNumber, abort = new AbortController()
     const work = active = { turnId, abort }
     publish({ ...state, drafts: [], historyIds: undefined, turns: [...state.turns, {
-      id: turnId, mode, instruction: context.request.instruction, marks, history, text: '', status: 'streaming',
+      id: turnId, mode, instruction: context.request.instruction, marks, history, source: reference, text: '', status: 'streaming',
     }] })
 
     async function receive() {
@@ -226,6 +239,6 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
     return { ...success, history: result.history }
   }
 
-  return { sync, toggleHistory, beginDraft, confirmDraft, cancelDraft, removeDraft, send, prepareOnline, cancelOnline, sendOnline, discard, keep,
+  return { sync, attachSource, toggleHistory, beginDraft, confirmDraft, cancelDraft, removeDraft, send, prepareOnline, cancelOnline, sendOnline, discard, keep,
     interrupt: () => invalidate(), close: () => invalidate(true) }
 }

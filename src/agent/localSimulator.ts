@@ -16,6 +16,12 @@ function pause(signal?: AbortSignal) {
 
 /** An offline, deterministic adapter. It receives only the model-facing payload. */
 export async function* streamLocalAgent(request: AgentModelRequest, signal?: AbortSignal): AsyncGenerator<AgentStreamEvent> {
+  if (request.sourceText) {
+    const excerpt = request.sourceText.slice(0, 1020)
+    yield { kind: 'text-delta', text: '所选原文摘录：\n' + excerpt + (excerpt.length < request.sourceText.length ? '…' : '') }
+    if (!signal?.aborted) yield { kind: 'complete' }
+    return
+  }
   if (request.historySelection) {
     const styles = request.objects.map(({ style }, index) =>
       String(index + 1) + '：' + style.stroke + '，线宽 ' + style.strokeWidth + '，' + (style.strokeStyle === 'dashed' ? '虚线' : '实线') +

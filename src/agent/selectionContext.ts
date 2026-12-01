@@ -14,6 +14,7 @@ export type AgentModelRequest = Readonly<{
   interactions: readonly Readonly<{ text: string; refs: readonly string[] }>[]
   objects: readonly ModelObject[]
   historySelection?: readonly string[]
+  sourceText?: string
 }>
 
 export type AgentContext = Readonly<{
@@ -29,18 +30,18 @@ type ContextResult = { ok: true; context: AgentContext } | { ok: false; code: Co
 
 /** A1 recognizes only explicit demo instructions; supplemental text is not interpreted as permission. */
 export function demoStyleTargets(request: AgentModelRequest): readonly string[] {
-  if (request.instruction) return []
+  if (request.instruction || request.sourceText) return []
   const edit = request.interactions.filter(({ text, refs }) =>
     text === '改成蓝色虚线' || (text === '把这两条改成蓝色虚线' && refs.length === 2))
   return [...new Set(edit.flatMap(({ refs }) => refs))]
 }
 
-export function buildAgentContext(project: CanvasScene, address: SceneAddress, marks: readonly AgentInteraction[], instruction: string, historyIds: readonly string[] = []): ContextResult {
+export function buildAgentContext(project: CanvasScene, address: SceneAddress, marks: readonly AgentInteraction[], instruction: string, historyIds: readonly string[] = [], sourceText?: string): ContextResult {
   const located = locateScene(project, address)
   if (!located) return { ok: false, code: 'unknown-page' }
-  if (historyIds.length && marks.length) return { ok: false, code: 'mixed-targets' }
+  if ((historyIds.length && marks.length) || (sourceText && (marks.length || historyIds.length))) return { ok: false, code: 'mixed-targets' }
   if (marks.length > maxInteractions) return { ok: false, code: 'limit-exceeded' }
-  if (instruction.length > maxInstruction || (!instruction.trim() && !marks.length && !historyIds.length)) return { ok: false, code: 'invalid-instruction' }
+  if (instruction.length > maxInstruction || (!instruction.trim() && !marks.length && !historyIds.length && !sourceText)) return { ok: false, code: 'invalid-instruction' }
 
   const targets = new Map<string, AgentContext['targets'][number]>()
   const interactions: { text: string; refs: string[] }[] = []
@@ -68,6 +69,7 @@ export function buildAgentContext(project: CanvasScene, address: SceneAddress, m
   const local = [...targets.values()]
   const request: AgentModelRequest = { instruction: instruction.trim(), interactions: historyIds.length ? [] : interactions,
     ...(historyIds.length ? { historySelection: interactions[0].refs } : {}),
+    ...(sourceText ? { sourceText } : {}),
     objects: local.map(({ ref, type, style }) => ({ ref, type, style: { ...style } })) }
   return { ok: true, context: { address: { ...address }, targets: local, writableRefs: demoStyleTargets(request), request } }
 }

@@ -288,6 +288,10 @@ button:focus-visible { outline: 2px solid var(--selection); outline-offset: 2px;
 .agent-proposal ul { display: grid; gap: 4px; list-style: none; margin: 0; padding: 0; }
 .agent-proposal li { display: grid; color: var(--muted); }
 .agent-proposal li b { color: var(--ink); }
+.agent-region-picker { position: absolute; inset: 0; z-index: 3; cursor: crosshair; touch-action: none; outline: 2px solid var(--accent); outline-offset: -2px; }
+.agent-region-picker span { position: absolute; top: 10px; left: 12px; padding: 4px 8px; color: var(--accent); border: 1px solid var(--active-line); border-radius: 5px; background: var(--surface); pointer-events: none; }
+.agent-region-picker i { position: absolute; border: 2px solid var(--accent); background: var(--active-bg); opacity: .75; pointer-events: none; }
+.agent-source { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .agent-canvas-state { position: absolute; inset: auto auto 10px 12px; padding: 3px 7px; border: 1px solid var(--active-line); border-radius: 5px; background: var(--surface); color: var(--accent); font-size: 12px; font-weight: 650; pointer-events: none; }
 .agent-quick { position: fixed; z-index: 5; width: min(320px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow: auto; padding: 11px; border: 1px solid var(--active-line); border-radius: 10px; background: var(--surface); box-shadow: 0 8px 25px #2b22234a; }
 .agent-quick > p { margin: 4px 0 7px; color: var(--muted); font-size: 12px; }

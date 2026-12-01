@@ -4,6 +4,7 @@ import type { SceneAddress } from './core/sceneGraph'
 import { connectorTool, curveTool } from './editor/FabricSurface'
 import { useEditor } from './editor/useEditor'
 import { AgentPanel, AgentQuickInput } from './ui/AgentPanel'
+import { AgentRegionPicker } from './ui/AgentRegionPicker'
 import { FileMenu } from './ui/FileMenu'
 import { DocumentExportDialog } from './ui/DocumentExportDialog'
 import { Icon } from './ui/Icon'
@@ -141,6 +142,7 @@ export function App() {
                     const box = event.currentTarget.getBoundingClientRect()
                     agent.openInput(box.x + box.width / 2, box.y + box.height / 2, event.currentTarget)
                   }}><canvas ref={editor.canvas} /></div>
+                {agentOpen && agent.picking && <AgentRegionPicker label="框选 PDF 原文" onPick={agent.finishSource} onCancel={agent.cancelPicker} />}
                 <span className="sheet-label" aria-hidden="true">{editor.document ? `${editor.document.source.kind.toUpperCase()} / ${String(editor.pageIndex + 1).padStart(2, '0')}` : 'PERSONAL / 01'}</span>
                 {(agent.preview || agent.location || agent.quick) && <span className="agent-canvas-state" role="status">
                   {agent.preview ? 'Agent 预览 · 尚未应用' : agent.quick ? '正在填写画布交互' : '已定位交互 · 仅高亮'}

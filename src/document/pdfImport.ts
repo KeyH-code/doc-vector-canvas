@@ -1,7 +1,8 @@
-import { AnnotationMode, getDocument, PDFWorker, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist'
+import { AnnotationMode, getDocument, PDFWorker, Util, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist'
 import assets, { workerSource } from 'virtual:bundled-pdf-assets'
 import { fromBase64 } from '../core/base64'
 import { acceptablePageSize, maxDocumentBytes, maxDocumentPages, maxSourceText, type DocumentPage } from '../core/document'
+import type { WorldBounds } from '../editor/viewport'
 import type { PageReader } from './pageReader'
 
 class BundledBinaryDataFactory {
@@ -64,6 +65,32 @@ export async function openPdf(bytes: Uint8Array, signal?: AbortSignal): Promise<
     finally { signal?.removeEventListener('abort', cancel); page.cleanup() }
   }
   return { proxy, close, render }
+}
+
+export async function pdfRegionText(reader: PdfReader, index: number, region: WorldBounds) {
+  const page = await reader.proxy.getPage(index + 1)
+  const viewport = page.getViewport({ scale: 1 })
+  const { items, styles } = await page.getTextContent()
+  const lines: string[] = []
+  for (const item of items) {
+    if (!('str' in item) || !item.str.trim()) continue
+    const font = styles[item.fontName]
+    if (font?.vertical) continue
+    const [a, b, c, d, x, y] = Util.transform(viewport.transform, item.transform)
+    const advance = Math.hypot(a, b), height = Math.hypot(c, d)
+    if (!(advance > 0 && height > 0 && item.width > 0)) continue
+    const ascent = font?.ascent ?? .8, descent = font?.descent ?? -.2
+    const rightX = item.width * a / advance, rightY = item.width * b / advance
+    const corners = [ascent, descent].flatMap(edge => [
+      { x: x + edge * c, y: y + edge * d },
+      { x: x + rightX + edge * c, y: y + rightY + edge * d },
+    ])
+    if (corners.every(point => point.x >= region.left && point.x <= region.left + region.width &&
+        point.y >= region.top && point.y <= region.top + region.height)) {
+      lines.push(item.str + (item.hasEOL ? '\n' : ' '))
+    }
+  }
+  return lines.join('').trim()
 }
 
 async function pageText(page: Awaited<ReturnType<PDFDocumentProxy['getPage']>>) {

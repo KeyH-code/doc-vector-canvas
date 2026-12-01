@@ -7,7 +7,7 @@ import { drawingGeometry, type DrawingType, type ScenePoint } from '../core/geom
 import { appendSegment, distance, fitCurve, makePolyline, mapLinePath, maxPathSegments, pathEnd, pathLength, snappedCurveSamples, type PolylinePath } from '../core/linePaths'
 import { isCanvasObject, type BoxObject, type CanvasObject, type CanvasScene, type ImageObject, type LineObject, type TextObject } from '../core/scene'
 import { ImageView, applySceneObject, makeSceneObject, makeShape, paintObject, paintShape, pathOffset, type Shape, type ShapeView } from './fabricObjects'
-import { fitViewport, initialViewport, panViewport, viewportMatrix, viewToWorld, worldToView, zoomViewport, type Viewport } from './viewport'
+import { fitViewport, initialViewport, panViewport, viewportMatrix, viewToWorld, worldToView, zoomViewport, type Viewport, type WorldBounds } from './viewport'
 
 type PolylineTool = 'polyline' | 'polylineArrow'
 type CurveTool = 'curve' | 'curveArrow'
@@ -115,6 +115,7 @@ export class FabricSurface {
   private idleWaiters: (() => void)[] = []
   private agentHighlighted: readonly string[] = []
   private agentRecent?: string
+  private agentRegion?: WorldBounds
 
   constructor(element: HTMLCanvasElement, host: HTMLElement, private readonly events: {
     commit: (commands: readonly SceneCommand[]) => void
@@ -308,6 +309,7 @@ export class FabricSurface {
     canvas.on('after:render', ({ ctx }) => {
       if (ctx !== canvas.getContext()) return
       this.drawAgentHighlight(ctx)
+      this.drawAgentRegion(ctx)
       this.drawEndpointIndicators(ctx)
     })
     canvas.on('before:render', ({ ctx }) => {
@@ -462,6 +464,30 @@ export class FabricSurface {
       ctx.lineWidth = (id === this.agentRecent ? 3 : 2) / zoom
       if (box) ctx.strokeRect(box.left - pad, box.top - pad, box.width + pad * 2, box.height + pad * 2)
     }
+    ctx.restore()
+  }
+
+  worldRegion(start: ScenePoint, end: ScenePoint): WorldBounds | undefined {
+    if (!this.viewport) return
+    const a = viewToWorld(this.viewport, this.size, start), b = viewToWorld(this.viewport, this.size, end)
+    return { left: Math.min(a.x, b.x), top: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) }
+  }
+
+  setAgentRegion(region: WorldBounds | undefined, locate: boolean) {
+    this.agentRegion = region
+    const fit = region && locate ? fitViewport(this.size, region) : undefined
+    if (fit) this.showViewport(fit)
+    else this.canvas.requestRenderAll()
+  }
+
+  private drawAgentRegion(ctx: CanvasRenderingContext2D) {
+    if (!this.agentRegion) return
+    const { left, top, width, height } = this.agentRegion
+    ctx.save()
+    ctx.transform(...this.canvas.viewportTransform)
+    ctx.strokeStyle = this.accent
+    ctx.lineWidth = 2 / (this.viewport?.zoom ?? 1)
+    ctx.strokeRect(left, top, width, height)
     ctx.restore()
   }
 

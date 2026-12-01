@@ -13,7 +13,10 @@ function explainError(code: string) {
   switch (code) {
     case 'editor-busy': return '请先结束正在进行的画布操作。'
     case 'unsupported-object': return '首批仅支持形状、线和箭头，不会从选区中跳过其他图元。'
-    case 'mixed-targets': return '请分别发送历史图元和新交互。'
+    case 'source-empty': return '本页没有可读的正文。'
+    case 'source-hidden': return '请先显示本页底稿。'
+    case 'source-length': return '本页正文超过 4000 字。'
+    case 'mixed-targets': return '请分别发送原文、历史图元和新交互。'
     case 'limit-exceeded': return '一条消息最多带 4 次交互、共 16 个图元。'
     case 'missing-targets': case 'unknown-object': return '这些图元已找不到，无法定位或修改。'
     case 'invalid-instruction': return '请输入内容，单项最多 1000 字。'
@@ -52,7 +55,7 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (composing.current) return
+    if (composing.current || agent.picking || agent.readingSource) return
     if (deepSeekTrialEnabled && online) {
       const prepared = agent.prepareOnline(instruction)
       if (!prepared.ok) setFeedback(explainError(prepared.code))
@@ -93,6 +96,7 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
     }}>交互 {mark.number} · {label(mark)}</button>
   }
 
+  const source = agent.source
   const historyIds = agent.historyIds ?? []
   const catalogNames = objectNames(agent.objects)
   const preview = agent.preview?.view
@@ -141,6 +145,9 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
       {agent.turns.map((turn, index) => <div className="agent-turn" key={turn.id} tabIndex={-1} id={"agent-turn-" + (index + 1)}>
         <div className="agent-person"><span>你</span><div className="agent-bubble agent-user">
           {turn.marks.map(mark => <div className="agent-interaction" key={mark.number}>{chip(mark)}<span>{mark.text}</span></div>)}
+          {turn.source && <button type="button" className="agent-chip" onClick={() => agent.locateSource(turn.source!)}>
+            原文 · 第 {turn.source.number} 页{turn.source.bounds ? ' · 选区' : ' · 本页文字'}
+          </button>}
           {turn.history && <button type="button" className="agent-chip" onClick={() => {
             const result = agent.locate(turn.history!)
             setFeedback(result.ok ? '' : explainError(result.code))
@@ -173,6 +180,16 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
       </div>)}
     </div>
     <form className="agent-composer" onSubmit={submit} onMouseDown={event => holdComposition(event, composing.current)}>
+      {agent.documentKind && <div className="agent-source">
+        <button type="button" className="agent-button" onClick={() => {
+          if (agent.picking || agent.readingSource) { agent.cancelPicker(); return }
+          const result = agent.startSource()
+          setFeedback(result.ok ? '' : explainError(result.code))
+        }}>{agent.picking || agent.readingSource ? '取消引用' : agent.documentKind === 'pdf' ? '框选 PDF 原文' : '引用本页文字'}</button>
+        {source && <><button type="button" className="agent-chip" title={source.text} onClick={() => agent.locateSource(source)}>
+          第 {source.number} 页 · {source.text.slice(0, 28)}{source.text.length > 28 ? '…' : ''}
+        </button><button type="button" className="agent-button" onClick={() => agent.removeSource()}>移除原文</button></>}
+      </div>}
       {!!historyIds.length && <div className="agent-history-pending" aria-label="待发送的历史图元">{historyIds.map(id =>
         <button key={id} type="button" className="agent-chip" onClick={() => agent.toggleHistory(id)}
           aria-label={"移除 " + (catalogNames.get(id) ?? '已删除图元')}>{catalogNames.get(id) ?? '已删除图元'} ×</button>)}</div>}
@@ -185,13 +202,13 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
         </div>)}
       </div>}
       <div className="agent-feedback" role="status">
-        {feedback || (agent.location?.missing ? `${agent.location.missing} 个图元已找不到，已定位其余对象。` : '')}
+        {feedback || agent.sourceError || (agent.readingSource ? '正在读取原文…' : '') || (agent.location?.missing ? `${agent.location.missing} 个图元已找不到，已定位其余对象。` : '')}
       </div>
       <textarea ref={input} rows={2} maxLength={1000} value={instruction} aria-label="给 Agent 的指令" placeholder="直接提问，或补充本次消息"
         onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
         onChange={event => setInstruction(event.target.value)} />
       <div className="agent-composer-footer"><small>{agent.drafts.length ? `${agent.drafts.length} 次交互待发送` : '右键已选图元可就地输入'} · {online ? '确认后联网' : '不联网'}</small>
-        <button type="submit" className="agent-button agent-primary" disabled={!!agent.quick || (!instruction.trim() && !agent.drafts.length && !historyIds.length)}><Icon name="send" />{online ? '核对并发送' : '发送'}</button>
+        <button type="submit" className="agent-button agent-primary" disabled={!!agent.quick || agent.picking || agent.readingSource || (!instruction.trim() && !agent.drafts.length && !historyIds.length && !source)}><Icon name="send" />{online ? '核对并发送' : '发送'}</button>
       </div>
       {deepSeekTrialEnabled && <label className="agent-online-option"><input type="checkbox" checked={online} onChange={event => setOnline(event.target.checked)} />DeepSeek 在线试验（仅使用原创或获授权小样）</label>}
     </form>
@@ -210,7 +227,7 @@ function AgentOnlineConfirm({ review, onCancel, onSend }: { review: AgentOnlineR
     event.preventDefault(); onCancel()
   }} onKeyDown={event => event.stopPropagation()}>
     <h2 id="agent-online-title">确认发送至 DeepSeek</h2>
-    <p>接收方：DeepSeek（api.deepseek.com）。下方是这次要发送的数据，另附固定服务指令。不自动附带原稿、文件名、截图或历史对话。请勿发送敏感内容。</p>
+    <p>接收方：DeepSeek（api.deepseek.com）。下方是这次要发送的数据，另附固定服务指令。若引用原文，只发送这里列出的文字。不自动附带文件名、截图或历史对话。请勿发送敏感内容。</p>
     <pre tabIndex={0} aria-label="待发送的数据">{review.payload}</pre>
     <p>确认只同意发送。收到建议后，仍需另点「保留」才会改画布。</p>
     <div className="agent-actions"><button className="agent-button" type="button" autoFocus onClick={onCancel}>取消</button>
