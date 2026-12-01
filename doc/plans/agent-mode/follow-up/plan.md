@@ -1,6 +1,6 @@
 # Agent Mode · 多轮首批实施计划：复用对话图元
 
-> **顶部列表与勾选定位预览 v2.1 已提供，待设计审核。** 按 `executing-plans` 分批执行；正式逻辑按 `test-driven-development` 先写失败用例。只改 `AgentMode`；未经参赛者授权不提交、不推送、不合并。
+> **参赛者已确认并批准按 v2.1 正式接入。** 按 `executing-plans` 分批执行；正式逻辑按 `test-driven-development` 先写失败用例。只改 `AgentMode`；未经参赛者授权不提交、不推送、不合并。
 
 **目标：** 交付「打开对话图元目录 → 跨历史轮次勾选 → 一次发送 → 按当前值只读回答/回看」的闭环。
 
