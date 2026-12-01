@@ -1,3 +1,4 @@
+import { flowFromText } from './flowDiagram'
 import type { AgentStreamEvent } from './replyStream'
 import { demoStyleTargets, type AgentModelRequest } from './selectionContext'
 
@@ -16,6 +17,14 @@ function pause(signal?: AbortSignal) {
 
 /** An offline, deterministic adapter. It receives only the model-facing payload. */
 export async function* streamLocalAgent(request: AgentModelRequest, signal?: AbortSignal): AsyncGenerator<AgentStreamEvent> {
+  if (signal?.aborted) return
+  if (request.mode === 'diagram' && request.sourceText) {
+    const proposal = flowFromText(request.instruction) ?? flowFromText(request.sourceText)
+    yield { kind: 'text-delta', text: proposal ? '已从步骤整理出流程图。请检查步骤和连接。' :
+      '本地可从编号、项目符号或箭头分隔的 2–8 个步骤生成流程图。可在指令中补充步骤，或用在线模式整理原文。' }
+    if (!signal?.aborted) yield proposal ? { kind: 'complete', proposal } : { kind: 'complete' }
+    return
+  }
   if (request.sourceText) {
     const excerpt = request.sourceText.slice(0, 1020)
     yield { kind: 'text-delta', text: '所选原文摘录：\n' + excerpt + (excerpt.length < request.sourceText.length ? '…' : '') }

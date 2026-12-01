@@ -9,6 +9,7 @@ export type AgentPreview = Readonly<{
   before: CanvasScene
   after: CanvasScene
   writtenIds: readonly string[]
+  createdIds?: readonly string[]
   derivedConnectorIds: readonly string[]
 }>
 
@@ -20,9 +21,9 @@ type EditScope = Readonly<{ preview: (request: AgentEditRequest) => PreviewResul
 /** The grant lives only in this trusted closure, never in a provider request or a view. */
 export function createAgentEditScope(history: SceneHistory, context: AgentContext): EditScope | undefined {
   const before = locateScene(history.scene, context.address)?.scene
-  if (!before || !context.writableRefs.length) return
+  if (!before || (!context.placement && !context.writableRefs.length)) return
   const writableIds = context.targets.filter(({ ref }) => context.writableRefs.includes(ref)).map(({ id }) => id)
-  const grant = createLocalEditGrant(history, context.address, writableIds)
+  const grant = createLocalEditGrant(history, context.address, writableIds, !!context.placement)
   if (!grant) return
   return { preview(request) {
     const batch = structuredClone(request)
@@ -30,7 +31,8 @@ export function createAgentEditScope(history: SceneHistory, context: AgentContex
     if (!candidate.ok) return candidate
     if (candidate.history === history) return { ok: false, code: 'no-changes' }
     const after = locateScene(candidate.history.scene, batch)!.scene
-    return { ok: true, view: { before, after, writtenIds: candidate.writtenIds, derivedConnectorIds: candidate.derivedConnectorIds },
+    const createdIds = batch.commands.flatMap(command => command.type === 'create' ? [command.object.id] : [])
+    return { ok: true, view: { before, after, ...(createdIds.length ? { createdIds } : {}), writtenIds: candidate.writtenIds, derivedConnectorIds: candidate.derivedConnectorIds },
       keep: current => submitLocalEdit(current, grant, batch) }
   } }
 }

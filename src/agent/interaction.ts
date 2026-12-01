@@ -1,3 +1,4 @@
+import type { WorldBounds } from '../editor/viewport'
 import type { SceneHistory } from '../core/history'
 import type { SceneAddress } from '../core/sceneGraph'
 import { createAgentEditScope, type AgentPreview } from './editProposal'
@@ -33,6 +34,7 @@ export type AgentInteractionState = Readonly<{
   turns: readonly AgentTurn[]
   historyIds?: readonly string[]
   source?: SourceReference
+  placement?: WorldBounds
   preview?: Readonly<{ turnId: number; view: AgentPreview }>
 }>
 
@@ -84,8 +86,9 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
     active = candidate = undefined
     online = undefined
     abort?.abort()
-    if (turnId === undefined && !state.quick && !(clearDrafts && state.drafts.length) && !(clearHistory && (state.historyIds?.length || state.source))) return
+    if (turnId === undefined && !state.quick && !(clearDrafts && (state.drafts.length || state.placement)) && !(clearHistory && (state.historyIds?.length || state.source))) return
     const next = { ...state, quick: undefined, preview: undefined, drafts: clearDrafts ? [] : state.drafts,
+      placement: clearDrafts ? undefined : state.placement,
       historyIds: clearHistory ? undefined : state.historyIds, source: clearHistory ? undefined : state.source }
     if (turnId === undefined) publish(next)
     else changeTurn(turnId, { status: 'cancelled' }, next)
@@ -151,7 +154,15 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
     if (source && (source.address.projectId !== current.address.projectId || source.address.pageId !== current.address.pageId)) return fail('stale-context')
     if (source && (!source.text.trim() || source.text.length > maxAgentSourceLength)) return fail('source-length')
     invalidate()
-    publish({ ...state, source })
+    publish({ ...state, source, placement: undefined })
+    return success
+  }
+
+  function setPlacement(placement?: WorldBounds) {
+    if (current.blocked) return fail('editor-busy')
+    if (!state.source) return fail('source-empty')
+    invalidate()
+    publish({ ...state, placement })
     return success
   }
 
@@ -159,14 +170,14 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
     if (current.blocked || state.quick) return fail('editor-busy')
     const { address, history } = current
     const marks = state.drafts
-    const built = buildAgentContext(history.scene, address, marks, instruction, state.historyIds, state.source?.text)
+    const built = buildAgentContext(history.scene, address, marks, instruction, state.historyIds, state.source?.text, state.placement)
     if (!built.ok) return fail(built.code)
     return startTurn(built.context, marks, 'local', stream)
   }
 
   function prepareOnline(instruction: string) {
     if (current.blocked || state.quick) return fail('editor-busy')
-    const built = buildAgentContext(current.history.scene, current.address, state.drafts, instruction, state.historyIds, state.source?.text)
+    const built = buildAgentContext(current.history.scene, current.address, state.drafts, instruction, state.historyIds, state.source?.text, state.placement)
     if (!built.ok) return fail(built.code)
     const review = Object.freeze({ payload: JSON.stringify(built.context.request, null, 2) })
     online = { review, context: built.context, marks: state.drafts }
@@ -191,7 +202,7 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
     invalidate()
     const turnId = ++turnNumber, abort = new AbortController()
     const work = active = { turnId, abort }
-    publish({ ...state, drafts: [], historyIds: undefined, turns: [...state.turns, {
+    publish({ ...state, drafts: [], historyIds: undefined, placement: undefined, turns: [...state.turns, {
       id: turnId, mode, instruction: context.request.instruction, marks, history, source: reference, text: '', status: 'streaming',
     }] })
 
@@ -239,6 +250,6 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
     return { ...success, history: result.history }
   }
 
-  return { sync, attachSource, toggleHistory, beginDraft, confirmDraft, cancelDraft, removeDraft, send, prepareOnline, cancelOnline, sendOnline, discard, keep,
+  return { sync, attachSource, setPlacement, toggleHistory, beginDraft, confirmDraft, cancelDraft, removeDraft, send, prepareOnline, cancelOnline, sendOnline, discard, keep,
     interrupt: () => invalidate(), close: () => invalidate(true) }
 }

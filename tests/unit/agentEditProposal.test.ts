@@ -44,7 +44,9 @@ describe('A1.2 · E8 原位推演和受限保留', () => {
     const candidate = scope.preview(request)
     if (!candidate.ok) throw new Error(candidate.code)
     // Future consumers may adapt display data. It must not change the approved command batch.
-    Reflect.set(request.commands[0].changes, 'stroke', '#ff0000')
+    const command = request.commands[0]
+    if (command.type !== 'update') throw new Error('expected update')
+    Reflect.set(command.changes, 'stroke', '#ff0000')
     const result = candidate.keep(history)
     if (!result.ok) throw new Error(result.code)
     expect(result.history.past).toEqual([history.scene])

@@ -1,3 +1,4 @@
+import type { WorldBounds } from '../editor/viewport'
 import type { CanvasObject, CanvasScene, StrokeStyle } from '../core/scene'
 import { locateScene, type SceneAddress } from '../core/sceneGraph'
 
@@ -15,6 +16,7 @@ export type AgentModelRequest = Readonly<{
   objects: readonly ModelObject[]
   historySelection?: readonly string[]
   sourceText?: string
+  mode?: 'diagram'
 }>
 
 export type AgentContext = Readonly<{
@@ -22,6 +24,7 @@ export type AgentContext = Readonly<{
   request: AgentModelRequest
   targets: readonly (ModelObject & Readonly<{ id: string }>)[]
   writableRefs: readonly string[]
+  placement?: WorldBounds
 }>
 
 type ContextError = 'unknown-page' | 'out-of-scope' | 'unknown-object' | 'unsupported-object' |
@@ -36,7 +39,7 @@ export function demoStyleTargets(request: AgentModelRequest): readonly string[] 
   return [...new Set(edit.flatMap(({ refs }) => refs))]
 }
 
-export function buildAgentContext(project: CanvasScene, address: SceneAddress, marks: readonly AgentInteraction[], instruction: string, historyIds: readonly string[] = [], sourceText?: string): ContextResult {
+export function buildAgentContext(project: CanvasScene, address: SceneAddress, marks: readonly AgentInteraction[], instruction: string, historyIds: readonly string[] = [], sourceText?: string, placement?: WorldBounds): ContextResult {
   const located = locateScene(project, address)
   if (!located) return { ok: false, code: 'unknown-page' }
   if ((historyIds.length && marks.length) || (sourceText && (marks.length || historyIds.length))) return { ok: false, code: 'mixed-targets' }
@@ -70,6 +73,7 @@ export function buildAgentContext(project: CanvasScene, address: SceneAddress, m
   const request: AgentModelRequest = { instruction: instruction.trim(), interactions: historyIds.length ? [] : interactions,
     ...(historyIds.length ? { historySelection: interactions[0].refs } : {}),
     ...(sourceText ? { sourceText } : {}),
+    ...(sourceText && placement ? { mode: 'diagram' as const } : {}),
     objects: local.map(({ ref, type, style }) => ({ ref, type, style: { ...style } })) }
-  return { ok: true, context: { address: { ...address }, targets: local, writableRefs: demoStyleTargets(request), request } }
+  return { ok: true, context: { address: { ...address }, targets: local, writableRefs: demoStyleTargets(request), request, placement: sourceText ? placement : undefined } }
 }

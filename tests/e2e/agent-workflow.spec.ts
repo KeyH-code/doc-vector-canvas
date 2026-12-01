@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
+import { decodeProject } from '../../src/project/projectFile'
 import { pdfFixture } from '../fixtures/documents/pdfFixture'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -55,4 +56,38 @@ test('PPTX 提供离线本页正文，引用明确为页级', async ({ page, con
   await expect(button(page, '原文 · 第 1 页 · 本页文字')).toBeVisible()
   await expect(panel(page).getByTestId('agent-reply').last()).toContainText('所选原文摘录')
   await expect(button(page, '保留')).toBeHidden()
+})
+
+async function save(page: Page) {
+  const pending = page.waitForEvent('download')
+  await button(page, '保存项目').click()
+  return readFile((await (await pending).path())!, 'utf8')
+}
+
+test('引用 PDF 步骤生成真实可编辑图元，预览不写入，保留和撤销为一个批次', async ({ page, context }) => {
+  await page.goto('/')
+  await open(page, 'steps.pdf', 'application/pdf', pdfFixture('In -> Process -> Out'))
+  await context.setOffline(true)
+  const original = await save(page)
+  await button(page, 'Agent').click()
+  await drawRegion(page, '框选 PDF 原文', 200, 300, 20, 75, 195, 115)
+  await expect(button(page, '第 1 页 · In -> Process -> Out')).toBeVisible()
+  await drawRegion(page, '框选流程图放置区域', 200, 300, 5, 120, 195, 291)
+  await button(page, '生成流程图').click()
+  await expect(panel(page).getByText('新增 8 个可编辑图元')).toBeVisible()
+  await expect(button(page, '选中箭头 1')).toHaveCount(0)
+  expect(await save(page)).toBe(original)
+  await button(page, '保留').click()
+  await expect(button(page, '选中箭头 1')).toBeVisible()
+  const generated = decodeProject(await save(page))
+  if (!generated.ok) throw new Error(generated.code)
+  const objects = generated.scene.document!.pages[0].scene.objects
+  expect(objects.flatMap(object => object.type === 'text' ? [object.text] : [])).toEqual(['In', 'Process', 'Out'])
+  expect(objects.filter(object => object.type === 'arrow')).toHaveLength(2)
+  for (const object of objects) if (object.type === 'arrow') {
+    expect(object.startBinding?.targetId).toBeTruthy()
+    expect(object.endBinding?.targetId).toBeTruthy()
+  }
+  await button(page, '撤销').click()
+  expect(await save(page)).toBe(original)
 })

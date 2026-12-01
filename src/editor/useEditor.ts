@@ -68,7 +68,7 @@ export function useEditor(theme: 'light' | 'dark') {
   const host = useRef<HTMLDivElement>(null)
   const [agentState, setAgentState] = useState<AgentInteractionState>({ drafts: [], turns: [] })
   const [agentAnchor, setAgentAnchor] = useState<{ x: number; y: number; trigger: HTMLElement }>()
-  const [agentPicking, setAgentPicking] = useState(false)
+  const [agentPicking, setAgentPicking] = useState<'source' | 'placement'>()
   const [agentSourceLocation, setAgentSourceLocation] = useState<SourceReference>()
   const [agentSourceError, setAgentSourceError] = useState('')
   const [agentReadingSource, setAgentReadingSource] = useState(false)
@@ -97,7 +97,7 @@ export function useEditor(theme: 'light' | 'dark') {
 
   function cancelAgentPicker() {
     sourceRequest.current++
-    setAgentPicking(false)
+    setAgentPicking(undefined)
     setAgentReadingSource(false)
   }
 
@@ -137,7 +137,7 @@ export function useEditor(theme: 'light' | 'dark') {
       setAgentSourceError('')
       cancelAgentPicker()
       if (document.source.kind === 'pdf') {
-        setAgentPicking(true)
+        setAgentPicking('source')
         return { ok: true } as const
       }
       if (!page.text) return { ok: false, code: 'source-empty' } as const
@@ -145,18 +145,36 @@ export function useEditor(theme: 'light' | 'dark') {
     })
   }
 
-  async function finishAgentSource(start: ScenePoint, end: ScenePoint) {
+  function startAgentPlacement() {
+    return agentAction(() => {
+      if (propertyPreview.current || surface.current?.hasPendingEdit() || reading || importing || agentState.quick) return { ok: false, code: 'editor-busy' } as const
+      if (!agentState.source) return { ok: false, code: 'source-empty' } as const
+      cancelAgentPicker()
+      setAgentSourceError('')
+      setAgentPicking('placement')
+      return { ok: true } as const
+    })
+  }
+
+  async function finishAgentRegion(start: ScenePoint, end: ScenePoint) {
     const project = sessionRef.current.history.scene, document = project.document
     const index = document?.pages.findIndex(page => page.id === activePage.current) ?? -1
     const page = document?.pages[index], reader = loadedDocument?.pdfReader
     const drawn = surface.current?.worldRegion(start, end)
-    setAgentPicking(false)
-    if (!page || !reader || !drawn) return
+    setAgentPicking(undefined)
+    if (!page || !drawn) return
     const left = Math.max(0, drawn.left), top = Math.max(0, drawn.top)
     const width = Math.min(page.width, drawn.left + drawn.width) - left
     const height = Math.min(page.height, drawn.top + drawn.height) - top
-    if (width < 2 || height < 2) { setAgentSourceError('请框住底稿上的一段完整文字。'); return }
     const bounds = { left, top, width, height }
+    if (agentPicking === 'placement') {
+      if (width < 78 || height < 46) { setAgentSourceError('放置区域太小，请在本页框选更大的区域。'); return }
+      const result = agentAction(() => agent.setPlacement(bounds))
+      if (!result.ok) setAgentSourceError('请先引用本页原文。')
+      return
+    }
+    if (width < 2 || height < 2) { setAgentSourceError('请框住底稿上的一段完整文字。'); return }
+    if (!reader) return
     const request = ++sourceRequest.current
     setAgentReadingSource(true)
     try {
@@ -329,8 +347,9 @@ export function useEditor(theme: 'light' | 'dark') {
 
   useLayoutEffect(() => {
     const location = agentSourceLocation?.address.pageId === pageId ? agentSourceLocation : undefined
-    surface.current?.setAgentRegion(location?.bounds, !!location && location !== agentState.source)
-  }, [pageId, agentSourceLocation, agentState.source])
+    surface.current?.setAgentRegion(agentState.placement ?? location?.bounds,
+      !agentState.placement && !!location && location !== agentState.source)
+  }, [pageId, agentSourceLocation, agentState.source, agentState.placement])
   useLayoutEffect(() => {
     const colors = getComputedStyle(document.documentElement)
     surface.current!.setSelectionColors(colors.getPropertyValue('--selection').trim(), colors.getPropertyValue('--sheet').trim())
@@ -696,7 +715,8 @@ export function useEditor(theme: 'light' | 'dark') {
     hasPendingProperties, isComposing: () => surface.current?.isComposing() ?? false,
     agent: { ...agentState, generation: projectGeneration.current, anchor: agentAnchor, location: agentLocation, openInput: openAgentInput,
       documentKind: canvasDocument?.source.kind, picking: agentPicking, sourceError: agentSourceError, readingSource: agentReadingSource,
-      startSource: startAgentSource, finishSource: finishAgentSource, cancelPicker: cancelAgentPicker, locateSource: locateAgentSource,
+      startSource: startAgentSource, startPlacement: startAgentPlacement, finishRegion: finishAgentRegion,
+      clearPlacement: () => agentAction(() => agent.setPlacement()), cancelPicker: cancelAgentPicker, locateSource: locateAgentSource,
       removeSource: () => { setAgentSourceLocation(undefined); setAgentSourceError(''); return agentAction(() => agent.attachSource()) },
       conversation: conversationObjects(agentState.turns, { projectId: project.id, pageId: pageId ?? null }), objects: scene.objects,
       toggleHistory: (id: string) => agentAction(() => { setAgentLocation(undefined); return agent.toggleHistory(id) }),

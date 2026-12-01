@@ -13,6 +13,7 @@ function explainError(code: string) {
   switch (code) {
     case 'editor-busy': return '请先结束正在进行的画布操作。'
     case 'unsupported-object': return '首批仅支持形状、线和箭头，不会从选区中跳过其他图元。'
+    case 'placement-too-small': return '放置区域容不下这些步骤，请框选更大的区域或缩短标签。'
     case 'source-empty': return '本页没有可读的正文。'
     case 'source-hidden': return '请先显示本页底稿。'
     case 'source-length': return '本页正文超过 4000 字。'
@@ -165,7 +166,8 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
           {turn.status === 'cancelled' && <p className="agent-feedback">本次回复或建议已失效。</p>}
           {agent.preview?.turnId === turn.id && preview && <div className="agent-proposal">
             <strong>画布预览 · 尚未应用</strong>
-            <ul>{preview.writtenIds.map(id => <li key={id}><b>{names?.get(id) ?? '图元'}</b><span>{styleLabel(preview.before.objects.find(object => object.id === id))} → {styleLabel(preview.after.objects.find(object => object.id === id))}</span></li>)}</ul>
+            {preview.createdIds && <p>新增 {preview.createdIds.length} 个可编辑图元</p>}
+            <ul hidden={!preview.writtenIds.length}>{preview.writtenIds.map(id => <li key={id}><b>{names?.get(id) ?? '图元'}</b><span>{styleLabel(preview.before.objects.find(object => object.id === id))} → {styleLabel(preview.after.objects.find(object => object.id === id))}</span></li>)}</ul>
             {!!preview.derivedConnectorIds.length && <p className="agent-muteword">另有 {preview.derivedConnectorIds.length} 条绑定线显示随动，未改写记录。</p>}
             <div className="agent-actions">
               <button type="button" className="agent-button agent-primary" onClick={() => {
@@ -188,7 +190,13 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
         }}>{agent.picking || agent.readingSource ? '取消引用' : agent.documentKind === 'pdf' ? '框选 PDF 原文' : '引用本页文字'}</button>
         {source && <><button type="button" className="agent-chip" title={source.text} onClick={() => agent.locateSource(source)}>
           第 {source.number} 页 · {source.text.slice(0, 28)}{source.text.length > 28 ? '…' : ''}
-        </button><button type="button" className="agent-button" onClick={() => agent.removeSource()}>移除原文</button></>}
+        </button><button type="button" className="agent-button" onClick={() => agent.removeSource()}>移除原文</button>
+          {!agent.picking && !agent.readingSource && <button type="button" className="agent-button" onClick={() => {
+            const result = agent.startPlacement()
+            setFeedback(result.ok ? '' : explainError(result.code))
+          }}>框选流程图放置区域</button>}
+          {agent.placement && <button type="button" className="agent-chip" onClick={() => agent.clearPlacement()}>已选放置区域 ×</button>}
+        </>}
       </div>}
       {!!historyIds.length && <div className="agent-history-pending" aria-label="待发送的历史图元">{historyIds.map(id =>
         <button key={id} type="button" className="agent-chip" onClick={() => agent.toggleHistory(id)}
@@ -204,11 +212,11 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
       <div className="agent-feedback" role="status">
         {feedback || agent.sourceError || (agent.readingSource ? '正在读取原文…' : '') || (agent.location?.missing ? `${agent.location.missing} 个图元已找不到，已定位其余对象。` : '')}
       </div>
-      <textarea ref={input} rows={2} maxLength={1000} value={instruction} aria-label="给 Agent 的指令" placeholder="直接提问，或补充本次消息"
+      <textarea ref={input} rows={2} maxLength={1000} value={instruction} aria-label="给 Agent 的指令" placeholder={agent.placement ? '可补充流程步骤，或直接使用原文' : '直接提问，或补充本次消息'}
         onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
         onChange={event => setInstruction(event.target.value)} />
       <div className="agent-composer-footer"><small>{agent.drafts.length ? `${agent.drafts.length} 次交互待发送` : '右键已选图元可就地输入'} · {online ? '确认后联网' : '不联网'}</small>
-        <button type="submit" className="agent-button agent-primary" disabled={!!agent.quick || agent.picking || agent.readingSource || (!instruction.trim() && !agent.drafts.length && !historyIds.length && !source)}><Icon name="send" />{online ? '核对并发送' : '发送'}</button>
+        <button type="submit" className="agent-button agent-primary" disabled={!!agent.quick || !!agent.picking || agent.readingSource || (!instruction.trim() && !agent.drafts.length && !historyIds.length && !source)}><Icon name="send" />{online ? '核对并发送' : agent.placement ? '生成流程图' : '发送'}</button>
       </div>
       {deepSeekTrialEnabled && <label className="agent-online-option"><input type="checkbox" checked={online} onChange={event => setOnline(event.target.checked)} />DeepSeek 在线试验（仅使用原创或获授权小样）</label>}
     </form>

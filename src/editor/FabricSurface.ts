@@ -28,10 +28,11 @@ type EndpointDrag = { id: number; end: Endpoint; line: LineObject; initial: Endp
 // Paint candidate views at the original stacking positions, never as canvas members or hit targets.
 class PreviewCanvas extends Canvas {
   readonly agentViews = new Map<FabricObject, FabricObject>()
+  readonly agentAdditions: FabricObject[] = []
 
   override _renderObjects(ctx: CanvasRenderingContext2D, objects: FabricObject[]) {
-    super._renderObjects(ctx, ctx === this.getContext() && this.agentViews.size
-      ? objects.map(object => this.agentViews.get(object) ?? object) : objects)
+    super._renderObjects(ctx, ctx === this.getContext() && (this.agentViews.size || this.agentAdditions.length)
+      ? [...objects.map(object => this.agentViews.get(object) ?? object), ...this.agentAdditions] : objects)
   }
 }
 
@@ -492,10 +493,12 @@ export class FabricSurface {
   }
 
   setAgentPreview(preview?: AgentPreview) {
-    const views = this.canvas.agentViews
-    if (!preview && !views.size) return
+    const views = this.canvas.agentViews, additions = this.canvas.agentAdditions
+    if (!preview && !views.size && !additions.length) return
     for (const view of views.values()) view.dispose()
+    for (const view of additions) view.dispose()
     views.clear()
+    additions.length = 0
     if (preview?.before.objects === this.sceneObjects) {
       const next = indexObjects(preview.after.objects), resolver = connectionResolver(next)
       for (const id of [...preview.writtenIds, ...preview.derivedConnectorIds]) {
@@ -504,6 +507,13 @@ export class FabricSurface {
         const projected = makeSceneObject(data)
         applySceneObject(projected, isConnector(data) ? resolver.display(data) : data)
         views.set(old, projected)
+      }
+      for (const id of preview.createdIds ?? []) {
+        const data = next.get(id)
+        if (!data) continue
+        const projected = makeSceneObject(data)
+        applySceneObject(projected, isConnector(data) ? resolver.display(data) : data)
+        additions.push(projected)
       }
     }
     this.canvas.requestRenderAll()
