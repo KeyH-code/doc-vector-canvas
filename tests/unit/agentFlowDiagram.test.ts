@@ -6,7 +6,7 @@ const area = { left: 50, top: 50, width: 450, height: 410 }
 
 describe('editable Agent flow', () => {
   it('builds connected native objects from a sequence or a branching graph', () => {
-    expect(flowFromText('1. 输入\n2. 处理\n3. 输出')).toMatchObject({ nodes: ['输入', '处理', '输出'] })
+    expect(flowFromText('处理流程\n1. 输入\n2. 处理\n3. 输出\n附注')).toMatchObject({ nodes: ['输入', '处理', '输出'] })
     const graph = { kind: 'flow', nodes: ['Entry', 'Low', 'High', 'Done'], edges: [[0, 1], [0, 2], [1, 3], [2, 3]] }
     const commands = layoutFlow(graph, area)
     if (typeof commands === 'string') throw new Error(commands)

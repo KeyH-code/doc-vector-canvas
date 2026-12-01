@@ -21,7 +21,7 @@ function namedColors(part: string) {
 export function styleFromInstruction(request: AgentModelRequest) {
   const text = request.instruction.normalize('NFKC').toLowerCase()
   // Ambiguous subsets and unsupported operations need the user to specify a new scope.
-  if (/(不要|不用|别改|保持|保留|删除|移动|缩放|旋转|复制|只改(?:第|左|右|上|下)|第[一二三四五六七八九十0-9]+(?:个|条)|\b(?:only|except|don.t|delete|move|rotate)\b|[?？])/.test(text)) return
+  if (/(不|别|无需|无须|避免|查询|是否|取消(?:虚线|实线)|保持|保留|删除|移动|缩放|旋转|复制|只改(?:第|左|右|上|下)|第[一二三四五六七八九十0-9]+(?:个|条)|\b(?:only|except|no|not|don.t|remove|what|whether|delete|move|rotate)\b|[?？])/.test(text)) return
   const widthMatches = Array.from(text.matchAll(/(?:线宽|描边宽度|stroke\s*width)\s*(?:调(?:整)?到|设置?为|改[成为]|是|=|:|为|to)?\s*(\d+(?:\.\d+)?)(?![\d.])/g),
     ([, value]) => Number(value))
   if (new Set(widthMatches).size > 1 || widthMatches.some(width => width < 0 || width > 96)) return

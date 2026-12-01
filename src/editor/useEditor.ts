@@ -193,11 +193,15 @@ export function useEditor(theme: 'light' | 'dark') {
   }
 
   function locateAgentSource(source: SourceReference) {
-    const project = sessionRef.current.history.scene
-    if (project.id !== source.address.projectId || !source.address.pageId) return
-    selectPage(source.address.pageId)
-    if (hiddenBackgrounds.has(source.address.pageId)) togglePageBackground(source.address.pageId)
-    setAgentSourceLocation({ ...source })
+    return agentAction(() => {
+      if (propertyPreview.current || surface.current?.hasPendingEdit()) return { ok: false, code: 'editor-busy' } as const
+      const project = sessionRef.current.history.scene, id = source.address.pageId
+      if (!id || !locateScene(project, source.address)) return { ok: false, code: 'stale-context' } as const
+      selectPage(id)
+      if (hiddenBackgrounds.has(id)) togglePageBackground(id)
+      setAgentSourceLocation({ ...source })
+      return { ok: true } as const
+    })
   }
 
   function keepAgentPreview(turnId: number) {

@@ -69,7 +69,7 @@ test('右键就地输入打开小框，取消不唤起主对话或生成标记',
   await expect(agent(page).getByRole('button', { name: '发送', exact: true })).toBeDisabled()
   await agent(page).getByRole('textbox').fill('这个流程怎么读？')
   await agent(page).getByRole('button', { name: '发送', exact: true }).click()
-  await expect(agent(page).getByText(/这是本地模拟回复/)).toBeVisible()
+  await expect(agent(page).getByText(/请选择原文或图元作为本轮输入/)).toBeVisible()
   await expect(button(page, '保留')).toBeHidden()
 })
 
@@ -202,7 +202,7 @@ test('对话目录跨轮次复用图元，读取当前样式且不创建编辑�
     await target.press('Shift+F10')
     await fillQuick(page, '这个图元是什么？')
     await button(page, '发送').click()
-    await expect(agent(page).getByTestId('agent-reply').last()).toContainText('这是本地模拟回复')
+    await expect(agent(page).getByTestId('agent-reply').last()).toContainText('当前图元样式')
   }
   const toggle = button(page, '本次对话的图元 · 2')
   await toggle.click()

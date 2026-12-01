@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { deepSeekTrialEnabled } from '../agent/deepSeekSource'
+import type { SourceReference } from '../agent/sourceReference'
 import type { AgentDraft, AgentOnlineReview } from '../agent/interaction'
 import type { CanvasObject } from '../core/scene'
 import type { EditorAgent } from '../editor/useEditor'
@@ -98,6 +99,11 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
     }}>交互 {mark.number} · {label(mark)}</button>
   }
 
+  function locateSource(source: SourceReference) {
+    const result = agent.locateSource(source)
+    setFeedback(result.ok ? '' : explainError(result.code))
+  }
+
   const source = agent.source
   const historyIds = agent.historyIds ?? []
   const catalogNames = objectNames(agent.objects)
@@ -115,7 +121,7 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
     <header className="agent-head">
       <span className="agent-emblem"><Icon name="agent" /></span>
       <div className="agent-heading"><h2 id="agent-title">画布 Agent</h2><p>你决定发送什么、保留什么</p></div>
-      <span className="agent-badge">{online ? 'DeepSeek 在线' : '本地模拟'}</span>
+      <span className="agent-badge">{online ? 'DeepSeek 在线' : '本地处理'}</span>
       <button className="agent-button agent-close" type="button" aria-label="关闭 Agent" onClick={onClose}><Icon name="close" /></button>
     </header>
     <div className="agent-catalog">
@@ -147,7 +153,7 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
       {agent.turns.map((turn, index) => <div className="agent-turn" key={turn.id} tabIndex={-1} id={"agent-turn-" + (index + 1)}>
         <div className="agent-person"><span>你</span><div className="agent-bubble agent-user">
           {turn.marks.map(mark => <div className="agent-interaction" key={mark.number}>{chip(mark)}<span>{mark.text}</span></div>)}
-          {turn.source && <button type="button" className="agent-chip" onClick={() => agent.locateSource(turn.source!)}>
+          {turn.source && <button type="button" className="agent-chip" onClick={() => locateSource(turn.source!)}>
             原文 · 第 {turn.source.number} 页{turn.source.bounds ? ' · 选区' : ' · 本页文字'}
           </button>}
           {turn.style && <button type="button" className="agent-chip" onClick={() => {
@@ -160,7 +166,7 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
           }}>历史图元 · {turn.history.objectIds.length} 项</button>}
           {turn.instruction && <p>{turn.instruction}</p>}
         </div></div>
-        <div className="agent-person"><span>Agent · {turn.mode === 'deepseek' ? 'DeepSeek 在线' : '本地模拟'}</span><div className="agent-bubble" aria-busy={turn.status === 'streaming'}>
+        <div className="agent-person"><span>Agent · {turn.mode === 'deepseek' ? 'DeepSeek 在线' : '本地处理'}</span><div className="agent-bubble" aria-busy={turn.status === 'streaming'}>
           {turn.status === 'kept' && <><strong className="agent-outcome" role="status">已应用到画布</strong>
             {turn.text && <span className="agent-muteword">应用前的建议</span>}</>}
           {turn.status === 'discarded' && <strong className="agent-outcome" role="status">未应用，画布未改动</strong>}
@@ -193,7 +199,7 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
           const result = agent.startSource()
           setFeedback(result.ok ? '' : explainError(result.code))
         }}>{agent.picking || agent.readingSource ? '取消引用' : agent.documentKind === 'pdf' ? '框选 PDF 原文' : '引用本页文字'}</button>
-        {source && <><button type="button" className="agent-chip" title={source.text} onClick={() => agent.locateSource(source)}>
+        {source && <><button type="button" className="agent-chip" title={source.text} onClick={() => locateSource(source)}>
           第 {source.number} 页 · {source.text.slice(0, 28)}{source.text.length > 28 ? '…' : ''}
         </button><button type="button" className="agent-button" onClick={() => agent.removeSource()}>移除原文</button>
           {!agent.picking && !agent.readingSource && <button type="button" className="agent-button" onClick={() => {
@@ -232,7 +238,7 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
       <div className="agent-composer-footer"><small>{agent.drafts.length ? `${agent.drafts.length} 次交互待发送` : '右键已选图元可就地输入'} · {online ? '确认后联网' : '不联网'}</small>
         <button type="submit" className="agent-button agent-primary" disabled={!!agent.quick || !!agent.picking || agent.readingSource || (!instruction.trim() && (!!agent.styleIds?.length || (!agent.drafts.length && !historyIds.length && !source)))}><Icon name="send" />{online ? '核对并发送' : agent.placement ? '生成流程图' : '发送'}</button>
       </div>
-      {deepSeekTrialEnabled && <label className="agent-online-option"><input type="checkbox" checked={online} onChange={event => setOnline(event.target.checked)} />DeepSeek 在线试验（仅使用原创或获授权小样）</label>}
+      {deepSeekTrialEnabled && <label className="agent-online-option"><input type="checkbox" checked={online} onChange={event => setOnline(event.target.checked)} />DeepSeek 在线试验（发送前核对）</label>}
     </form>
     {review && <AgentOnlineConfirm review={review} onCancel={cancelReview} onSend={confirmOnline} />}
   </section>

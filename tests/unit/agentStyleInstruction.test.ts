@@ -37,7 +37,7 @@ describe('bounded styles', () => {
   })
 
   it('asks for clarification for unsupported operations, negative widths and mixed fill targets', () => {
-    for (const instruction of ['删除再改红色', '线宽 -5，改成红色', '改红色和绿色', '只改第一条为蓝色']) {
+    for (const instruction of ['删除再改红色', '线宽 -5，改成红色', '改红色和绿色', '只改第一条为蓝色', '改为白色，不加粗', '取消虚线', '别用虚线', '查询这条是不是白色']) {
       expect(styleFromInstruction(style(instruction).request)).toBeUndefined()
     }
     expect(styleFromInstruction(style('填充红色', ['shape', 'other']).request)).toBeUndefined()

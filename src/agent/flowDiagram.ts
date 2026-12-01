@@ -12,10 +12,19 @@ const maxLabelLength = 52
 
 export function flowFromText(text: string): Flow | undefined {
   const lines = text.trim().split(/\r?\n/).filter(line => line.trim())
-  const numbered = /^\s*(?:(?:\d{1,2}|[一二三四五六七八])[.、:：)）]|[-*•])\s*/
-  const chain = text.trim().split(/\s*(?:→|->|⇒)\s*/)
-  const steps = chain.length > 1 ? chain : lines.length > 1 && lines.every(line => numbered.test(line))
-    ? lines.map(line => line.replace(numbered, '')) : []
+  const numbered = /^\s*(?:(?:\d{1,2}|[一二三四五六七八])[.、:：)）]|第[一二三四五六七八1-8]步[:：]?|[-*•])\s*/
+  const candidates: string[][] = []
+  let list: string[] = []
+  for (const line of lines) {
+    if (numbered.test(line)) { list.push(line.replace(numbered, '')); continue }
+    if (list.length > 1) candidates.push(list)
+    list = []
+    const chain = line.split(/\s*(?:→|->|⇒)\s*/)
+    if (chain.length > 1) candidates.push(chain)
+  }
+  if (list.length > 1) candidates.push(list)
+  if (candidates.length !== 1) return
+  const [steps] = candidates
   const nodes = steps.map(step => step.trim())
   if (nodes.length < 2 || nodes.length > maxNodes || nodes.some(node => !node || node.length > maxLabelLength || /[\r\n]/.test(node))) return
   return { kind: 'flow', nodes, edges: nodes.slice(1).map((_, index) => [index, index + 1]) }
@@ -61,7 +70,7 @@ function layersOf(count: number, edges: readonly NodeEdge[]) {
 function labelFor(node: RectangleObject, text: string): TextObject | undefined {
   for (const fontSize of [15, 13, 11]) {
     const label = { id: crypto.randomUUID(), type: 'text' as const, x: node.x, y: node.y, rotation: 0,
-      fontFamily: 'sans-serif', fontSize, color: '#243f70', text: '' }
+      fontFamily: 'Microsoft YaHei, sans-serif', fontSize, color: '#243f70', text: '' }
     const rows = ['']
     for (const char of Array.from(text)) {
       const last = rows.length - 1

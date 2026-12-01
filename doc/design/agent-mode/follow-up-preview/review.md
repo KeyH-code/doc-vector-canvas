@@ -1,6 +1,6 @@
 # Agent Mode · FU.0「本次对话的图元」预览 v2.1
 
-**状态：顶部列表与勾选定位版待参赛者审核，正式接线未启动。** [可点击预览](index.html) · [实施计划](../../../plans/agent-mode/follow-up/plan.md) · [验收清单](../../../plans/agent-mode/follow-up/validation.md)。基线 `9ca6c1f`，分支 `AgentMode`。
+**状态：顶部列表与勾选定位 v2.1 已正式接入并完成离线验证。** [可点击预览](index.html) · [实施计划](../../../plans/agent-mode/follow-up/plan.md) · [验收清单](../../../plans/agent-mode/follow-up/validation.md)。基线 `9ca6c1f`，分支 `AgentMode`。
 
 ## v2.1 · 从历史列表带入图元，并在画布上核对
 

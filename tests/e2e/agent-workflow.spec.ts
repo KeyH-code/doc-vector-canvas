@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
-import { PDFDict, PDFDocument, PDFName } from 'pdf-lib'
+import { safeUnzipSync } from '@web-ppt/core/zip'
+import { PDFDict, PDFDocument, PDFName, PDFNumber, StandardFonts } from 'pdf-lib'
 import { expect, test, type Page } from '@playwright/test'
 import { decodeProject } from '../../src/project/projectFile'
 import { pdfFixture } from '../fixtures/documents/pdfFixture'
@@ -45,6 +46,25 @@ test('PDF 圈选读取实际选区，原文引用可跨页回看', async ({ page
   await expect(button(page, '第 1 页')).toHaveAttribute('aria-current', 'page')
 })
 
+test('PDF 按 UserUnit 选取完整文字项，字体切换不改变原文词形', async ({ page }) => {
+  const fixture = await PDFDocument.create()
+  const docPage = fixture.addPage([200, 300])
+  docPage.node.set(PDFName.of('UserUnit'), PDFNumber.of(2))
+  const regular = await fixture.embedFont(StandardFonts.Helvetica)
+  const bold = await fixture.embedFont(StandardFonts.HelveticaBold)
+  const size = 18, end = 40 + regular.widthOfTextAtSize('Mini', size)
+  docPage.drawText('Mini', { x: 40, y: 200, font: regular, size })
+  docPage.drawText('Max', { x: end, y: 200, font: bold, size })
+  await page.goto('/')
+  await open(page, 'user-unit.pdf', 'application/pdf', Buffer.from(await fixture.save()))
+  await button(page, 'Agent').click()
+  await button(page, '回到内容').click()
+  await drawRegion(page, '框选 PDF 原文', 400, 600, 70, 160, end * 2 - 10, 230)
+  await expect(panel(page).getByText(/框内没有可定位/)).toBeVisible()
+  await drawRegion(page, '框选 PDF 原文', 400, 600, 70, 160, 260, 230)
+  await expect(button(page, '第 1 页 · MiniMax')).toBeVisible()
+})
+
 test('PPTX 提供离线本页正文，引用明确为页级', async ({ page, context }) => {
   await page.goto('/')
   const pptx = await readFile(new URL('../fixtures/documents/standard.pptx', import.meta.url))
@@ -57,6 +77,20 @@ test('PPTX 提供离线本页正文，引用明确为页级', async ({ page, con
   await expect(button(page, '原文 · 第 1 页 · 本页文字')).toBeVisible()
   await expect(panel(page).getByTestId('agent-reply').last()).toContainText('所选原文摘录')
   await expect(button(page, '保留')).toBeHidden()
+  await button(page, '回到内容').click()
+  await drawRegion(page, '框选流程图放置区域', 720, 540, 105, 205, 670, 505)
+  await panel(page).getByRole('textbox').fill('Collect -> Check -> Submit')
+  await button(page, '生成流程图').click()
+  await button(page, '保留').click()
+  await button(page, '导出 PPTX').click()
+  const dialog = page.getByRole('dialog', { name: '导出 PPTX' })
+  await dialog.getByRole('button', { name: '当前页', exact: true }).click()
+  const download = page.waitForEvent('download')
+  await button(page, '下载 PPTX').click()
+  const parts = safeUnzipSync(await readFile((await (await download).path())!))
+  const slide = Buffer.from(parts['ppt/slides/slide1.xml']).toString('utf8')
+  for (const label of ['Collect', 'Check', 'Submit']) expect(slide).toContain('>' + label + '</a:t>')
+  expect(slide.match(/<a:prstGeom prst="rect"/g)?.length ?? 0).toBeGreaterThanOrEqual(3)
 })
 
 async function save(page: Page) {
@@ -122,4 +156,37 @@ test('离线全流程：引用原文、生成图元、局部改图、撤销、�
   expect(pdf.getPages().map(page => page.getSize())).toEqual([{ width: 200, height: 300 }])
   const overlay = pdf.getPage(0).node.Resources()?.lookup(PDFName.of('XObject'), PDFDict)
   expect(overlay?.keys().length).toBeGreaterThan(0)
+})
+
+test('在线审阅批准后才发送选中文字，固定供应商响应可生成流程图', async ({ page }) => {
+  test.skip(process.env.AGENT_MOCK_DEEPSEEK_TEST !== '1', '需要本机 DeepSeek 界面，供应商回复由浏览器拦截。')
+  const outgoing: unknown[] = []
+  await page.route('**/api/agent/deepseek', async route => {
+    outgoing.push(route.request().postDataJSON())
+    await route.fulfill({ contentType: 'application/x-ndjson', body: [
+      { kind: 'text-delta', text: '已按指定原文整理。' },
+      { kind: 'complete', proposal: { kind: 'flow', nodes: ['Source', 'Result'], edges: [[0, 1]] } },
+    ].map(value => JSON.stringify(value)).join('\n') + '\n' })
+  })
+  await page.goto('/')
+  await open(page, 'source.pdf', 'application/pdf', pdfFixture())
+  await button(page, 'Agent').click()
+  await drawRegion(page, '框选 PDF 原文', 200, 300, 20, 75, 195, 115)
+  await expect(button(page, '第 1 页 · FIRST BASE TEXT')).toBeVisible()
+  await drawRegion(page, '框选流程图放置区域', 200, 300, 5, 120, 195, 291)
+  await panel(page).getByRole('checkbox', { name: /DeepSeek 在线试验/ }).check()
+  await panel(page).getByRole('textbox').fill('整理流程')
+  await button(page, '核对并发送').click()
+  const dialog = page.getByRole('dialog', { name: '确认发送至 DeepSeek' })
+  const review = JSON.parse((await dialog.locator('pre').textContent())!)
+  expect(review).toEqual({ instruction: '整理流程', interactions: [], objects: [], sourceText: 'FIRST BASE TEXT', mode: 'diagram' })
+  expect(outgoing).toEqual([])
+  await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  expect(outgoing).toEqual([])
+  await button(page, '核对并发送').click()
+  await dialog.getByRole('button', { name: '确认发送至 DeepSeek', exact: true }).click()
+  await expect(panel(page).getByText('新增 5 个可编辑图元')).toBeVisible()
+  expect(outgoing).toEqual([review])
+  await button(page, '不保留').click()
+  await expect(button(page, '选中箭头 1')).toHaveCount(0)
 })

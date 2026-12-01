@@ -1,7 +1,8 @@
 import { defineConfig } from '@playwright/test'
 
 const origin = 'http://127.0.0.1:5173'
-const devScript = process.env.AGENT_REAL_DEEPSEEK_TEST === '1' ? 'dev:deepseek' : 'dev'
+const online = process.env.AGENT_REAL_DEEPSEEK_TEST === '1' || process.env.AGENT_MOCK_DEEPSEEK_TEST === '1'
+const devScript = online ? 'dev:deepseek' : 'dev'
 
 export default defineConfig({
   testDir: 'tests/e2e',

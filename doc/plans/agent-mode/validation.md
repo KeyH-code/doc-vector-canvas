@@ -15,3 +15,14 @@
 | **AV-08 · 流式输出（AM-08）** | 首段文字在回复结束前出现在同一个气泡；随后文字追加，不新建多个气泡。流截断、重复结束或非法尾部不能生成预览。关闭、失效和新请求不能被旧片段覆盖。只有完整的合法建议出现保留入口。 | 待决流单测、正式页面 E2E；A1 只测本地模拟。 |
 
 每个工作批次先记录目标失败用例，再记录新增用例与全量回归的实际输出。A1 至少复跑 `npm.cmd run typecheck`、`npm.cmd run test:unit`、`npm.cmd run test:e2e`、`npm.cmd run build`。在 `results.md` 写明验证环境、产物位置、来源/许可证、失败或未测项，交参赛者亲自操作和验收后才建议进入 A2。
+
+## 集成验收
+
+| 场景 | 通过标准 | 证据入口 |
+| --- | --- | --- |
+| 对话复用 | 同页可跨轮次勾选并读取当前样式，旧消息与回看保持只读。 | agent-selection-flow.spec.ts |
+| 原文引用 | PDF 中普通、旋转和 UserUnit 页面按位置读取完整文字项。PPTX 用页级正文。来源回看可定位。 | agent-workflow.spec.ts |
+| 流程图 | 从明确步骤生成可编辑节点、文字和实际绑定的箭头，预览隔离，保留和撤销为一批。拒绝非法关系或区域不够的建议。 | agentFlowDiagram.test.ts、agent-workflow.spec.ts |
+| 局部样式 | 明确选择目标后支持样式组合与只读澄清，越权建议整批拒绝。 | agentStyleInstruction.test.ts、agent-workflow.spec.ts |
+| 实际交付件 | PDF 原文引用到生成、修改、保存重开和正式导出；PPTX 导出后可解析实际文字与原生形状。 | agent-workflow.spec.ts |
+| 在线请求 | 用户确认前无外发，批准后的请求体与审阅一致，本地作用域不离开浏览器。测试使用固定供应商响应。 | agentDeepSeek.test.ts、agent-workflow.spec.ts |
