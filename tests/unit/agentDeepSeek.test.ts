@@ -38,6 +38,17 @@ describe('DeepSeek 在线试验 · 数据边界与流适配', () => {
     expect(parseDeepSeekRequest({ ...payload, interactions: [{ ...payload.interactions[0], id: 'real-id' }] })).toBeUndefined()
   })
 
+  it('接收已选择的原文或图元范围，拒绝混用与内部字段', () => {
+    const input = { instruction: '请解释', interactions: [], objects: [], sourceText: '选中的原文' }
+    expect(parseDeepSeekRequest(input)).toEqual(input)
+    expect(parseDeepSeekRequest({ ...input, mode: 'diagram' })).toEqual({ ...input, mode: 'diagram' })
+    expect(parseDeepSeekRequest({ ...input, bounds: { width: 100 } })).toBeUndefined()
+    expect(parseDeepSeekRequest({ ...input, mode: 'style' })).toBeUndefined()
+    const styles = { instruction: '改红色', interactions: [], objects: [context.request.objects[0]], mode: 'style' }
+    expect(parseDeepSeekRequest(styles)).toEqual(styles)
+    expect(parseDeepSeekRequest({ ...styles, historySelection: ['o1'] })).toBeUndefined()
+  })
+
   it('切分的 UTF-8、SSE 和分隔标记得到可流式展示的文字与完整建议', async () => {
     const raw = ': keep-alive\r\n\r\n' + event('第一段') + event('第二段' + marker.slice(0, 5)) + event(marker.slice(5) + proposal) +
       event(null, 'stop') + 'data: [DONE]\n\n'

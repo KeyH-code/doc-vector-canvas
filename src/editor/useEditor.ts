@@ -718,6 +718,12 @@ export function useEditor(theme: 'light' | 'dark') {
       startSource: startAgentSource, startPlacement: startAgentPlacement, finishRegion: finishAgentRegion,
       clearPlacement: () => agentAction(() => agent.setPlacement()), cancelPicker: cancelAgentPicker, locateSource: locateAgentSource,
       removeSource: () => { setAgentSourceLocation(undefined); setAgentSourceError(''); return agentAction(() => agent.attachSource()) },
+      selectionCount: selected.length,
+      toggleStyle: () => agentAction(() => {
+        const result = agent.toggleStyle()
+        if (result.ok) { setAgentSourceLocation(undefined); setAgentLocation(undefined) }
+        return result
+      }),
       conversation: conversationObjects(agentState.turns, { projectId: project.id, pageId: pageId ?? null }), objects: scene.objects,
       toggleHistory: (id: string) => agentAction(() => { setAgentLocation(undefined); return agent.toggleHistory(id) }),
       confirmDraft: (text: string) => agentAction(() => agent.confirmDraft(text)), locate: locateAgentMark,

@@ -12,6 +12,7 @@ type Label = (scope: Mark) => string
 function explainError(code: string) {
   switch (code) {
     case 'editor-busy': return '请先结束正在进行的画布操作。'
+    case 'invalid-selection': return '请先在画布上选中图元。'
     case 'unsupported-object': return '首批仅支持形状、线和箭头，不会从选区中跳过其他图元。'
     case 'placement-too-small': return '放置区域容不下这些步骤，请框选更大的区域或缩短标签。'
     case 'source-empty': return '本页没有可读的正文。'
@@ -149,6 +150,10 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
           {turn.source && <button type="button" className="agent-chip" onClick={() => agent.locateSource(turn.source!)}>
             原文 · 第 {turn.source.number} 页{turn.source.bounds ? ' · 选区' : ' · 本页文字'}
           </button>}
+          {turn.style && <button type="button" className="agent-chip" onClick={() => {
+            const result = agent.locate(turn.style!)
+            setFeedback(result.ok ? '' : explainError(result.code))
+          }}>修改图元 · {turn.style.objectIds.length} 项</button>}
           {turn.history && <button type="button" className="agent-chip" onClick={() => {
             const result = agent.locate(turn.history!)
             setFeedback(result.ok ? '' : explainError(result.code))
@@ -198,6 +203,14 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
           {agent.placement && <button type="button" className="agent-chip" onClick={() => agent.clearPlacement()}>已选放置区域 ×</button>}
         </>}
       </div>}
+      {!!agent.selectionCount && !agent.picking && !agent.readingSource && <div className="agent-source">
+        <button type="button" className="agent-button" aria-pressed={!!agent.styleIds?.length} onClick={() => {
+          const result = agent.toggleStyle()
+          setFeedback(result.ok ? '' : explainError(result.code))
+          if (result.ok) input.current?.focus({ preventScroll: true })
+        }}>{agent.styleIds?.length ? '取消改图指令' : '修改选中图元'}</button>
+        {agent.styleIds?.length ? <small>{agent.styleIds.length} 个图元待修改</small> : null}
+      </div>}
       {!!historyIds.length && <div className="agent-history-pending" aria-label="待发送的历史图元">{historyIds.map(id =>
         <button key={id} type="button" className="agent-chip" onClick={() => agent.toggleHistory(id)}
           aria-label={"移除 " + (catalogNames.get(id) ?? '已删除图元')}>{catalogNames.get(id) ?? '已删除图元'} ×</button>)}</div>}
@@ -212,11 +225,12 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
       <div className="agent-feedback" role="status">
         {feedback || agent.sourceError || (agent.readingSource ? '正在读取原文…' : '') || (agent.location?.missing ? `${agent.location.missing} 个图元已找不到，已定位其余对象。` : '')}
       </div>
-      <textarea ref={input} rows={2} maxLength={1000} value={instruction} aria-label="给 Agent 的指令" placeholder={agent.placement ? '可补充流程步骤，或直接使用原文' : '直接提问，或补充本次消息'}
+      <textarea ref={input} rows={2} maxLength={1000} value={instruction} aria-label="给 Agent 的指令" placeholder={agent.placement ? '可补充流程步骤，或直接使用原文' : agent.styleIds?.length
+          ? '例如：改成橙色虚线，线宽 4' : '直接提问，或补充本次消息'}
         onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
         onChange={event => setInstruction(event.target.value)} />
       <div className="agent-composer-footer"><small>{agent.drafts.length ? `${agent.drafts.length} 次交互待发送` : '右键已选图元可就地输入'} · {online ? '确认后联网' : '不联网'}</small>
-        <button type="submit" className="agent-button agent-primary" disabled={!!agent.quick || !!agent.picking || agent.readingSource || (!instruction.trim() && !agent.drafts.length && !historyIds.length && !source)}><Icon name="send" />{online ? '核对并发送' : agent.placement ? '生成流程图' : '发送'}</button>
+        <button type="submit" className="agent-button agent-primary" disabled={!!agent.quick || !!agent.picking || agent.readingSource || (!instruction.trim() && (!!agent.styleIds?.length || (!agent.drafts.length && !historyIds.length && !source)))}><Icon name="send" />{online ? '核对并发送' : agent.placement ? '生成流程图' : '发送'}</button>
       </div>
       {deepSeekTrialEnabled && <label className="agent-online-option"><input type="checkbox" checked={online} onChange={event => setOnline(event.target.checked)} />DeepSeek 在线试验（仅使用原创或获授权小样）</label>}
     </form>

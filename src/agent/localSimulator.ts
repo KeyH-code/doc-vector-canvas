@@ -1,3 +1,4 @@
+import { styleFromInstruction } from './styleInstruction'
 import { flowFromText } from './flowDiagram'
 import type { AgentStreamEvent } from './replyStream'
 import { demoStyleTargets, type AgentModelRequest } from './selectionContext'
@@ -18,6 +19,15 @@ function pause(signal?: AbortSignal) {
 /** An offline, deterministic adapter. It receives only the model-facing payload. */
 export async function* streamLocalAgent(request: AgentModelRequest, signal?: AbortSignal): AsyncGenerator<AgentStreamEvent> {
   if (signal?.aborted) return
+  if (request.mode === 'style') {
+    const result = styleFromInstruction(request)
+    const updates = result?.updates
+    const text = updates?.length ? '已准备选中图元的样式建议，请核对预览。' : result ? '选中图元已经是所要求的样式。' :
+      '请明确指定颜色、线宽、实线或虚线。填充适用于形状；需要只改部分图元时，请重新选择。'
+    yield { kind: 'text-delta', text }
+    if (!signal?.aborted) yield updates?.length ? { kind: 'complete', proposal: { kind: 'style', updates } } : { kind: 'complete' }
+    return
+  }
   if (request.mode === 'diagram' && request.sourceText) {
     const proposal = flowFromText(request.instruction) ?? flowFromText(request.sourceText)
     yield { kind: 'text-delta', text: proposal ? '已从步骤整理出流程图。请检查步骤和连接。' :
