@@ -69,6 +69,26 @@ describe('A1.2 · Agent 会话', () => {
     expect(run.snapshot().turns).toHaveLength(0)
   })
 
+  it('发送时自动带入刚选中的图元；切换选区后按新图元构造改图上下文', async () => {
+    const run = setup()
+    const requests: AgentModelRequest[] = []
+    const provider = async function* (request: AgentModelRequest) {
+      requests.push(request)
+      yield { kind: 'text-delta', text: '收到。' }
+      yield { kind: 'complete' }
+    }
+    run.sync({ selection: ['incoming'] })
+    expect(requests).toEqual([])
+    run.sync({ selection: ['crossing'] })
+    const result = run.agent.send('把它改成橙色虚线', provider)
+    if (!result.ok) throw new Error(result.code)
+    await result.done
+    expect(requests[0]).toMatchObject({ mode: 'style', instruction: '把它改成橙色虚线',
+      interactions: [], objects: [{ ref: 'o1', type: 'line' }] })
+    expect(requests[0].objects).toHaveLength(1)
+    expect(run.snapshot().turns[0].style?.objectIds).toEqual(['crossing'])
+  })
+
   it('同页改选保留已确认的标记；发送只用冻结的选择而非最后一次选区', async () => {
     const seen: AgentModelRequest[] = []
     const run = setup((request, signal) => { seen.push(request); return valid(request, signal) })

@@ -7,6 +7,9 @@ const maxObjects = 16
 const maxInstruction = 1000
 
 type Styleable = Exclude<CanvasObject, { type: 'text' | 'image' | 'stroke' }>
+export function isAgentStyleable(object: CanvasObject): object is Styleable {
+  return object.type !== 'text' && object.type !== 'image' && object.type !== 'stroke'
+}
 export type AgentStyle = Readonly<{ stroke: string; strokeWidth: number; strokeStyle: StrokeStyle; fill?: string }>
 export type AgentInteraction = Readonly<{ address: SceneAddress; objectIds: readonly string[]; text: string }>
 type ModelObject = Readonly<{ ref: string; type: Styleable['type']; style: AgentStyle }>
@@ -67,7 +70,7 @@ export function buildAgentContext(project: CanvasScene, address: SceneAddress, m
       if (targets.size === maxObjects) return { ok: false, code: 'limit-exceeded' }
       const object = located.scene.objects.find(item => item.id === id)
       if (!object) return { ok: false, code: 'unknown-object' }
-      if (object.type === 'text' || object.type === 'image' || object.type === 'stroke') return { ok: false, code: 'unsupported-object' }
+      if (!isAgentStyleable(object)) return { ok: false, code: 'unsupported-object' }
       const ref = `o${targets.size + 1}`
       targets.set(id, { id, ref, type: object.type, style: { stroke: object.stroke, strokeWidth: object.strokeWidth,
         strokeStyle: object.strokeStyle ?? 'solid', ...('fill' in object ? { fill: object.fill } : {}) } })

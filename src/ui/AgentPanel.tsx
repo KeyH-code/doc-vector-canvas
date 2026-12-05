@@ -48,8 +48,8 @@ function objectNames(objects: readonly CanvasObject[]) {
 
 type ApiState = { config?: AgentApiConfig; online: boolean }
 
-export function AgentPanel({ agent, onClose, label, api, onApiChange }: {
-  agent: EditorAgent; onClose: () => void; label: Label; api: ApiState; onApiChange: (state: ApiState) => void
+export function AgentPanel({ agent, onClose, label, api, onApiChange, focusOnOpen }: {
+  agent: EditorAgent; onClose: () => void; label: Label; api: ApiState; onApiChange: (state: ApiState) => boolean; focusOnOpen: boolean
 }) {
   const [instruction, setInstruction] = useState('')
   const [feedback, setFeedback] = useState('')
@@ -61,15 +61,16 @@ export function AgentPanel({ agent, onClose, label, api, onApiChange }: {
   const tray = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   const composing = useRef(false)
-  useLayoutEffect(() => { input.current?.focus({ preventScroll: true }) }, [])
+  useLayoutEffect(() => { if (focusOnOpen) input.current?.focus({ preventScroll: true }) }, [])
   useLayoutEffect(() => {
     const log = transcript.current
     if (log && follow.current) log.scrollTop = log.scrollHeight
   }, [agent.turns])
   useLayoutEffect(() => { if (tray.current) tray.current.scrollTop = tray.current.scrollHeight }, [agent.drafts])
 
+  const usesSelection = !!agent.selectionCount && !agent.source && !agent.historyIds?.length && !agent.drafts.length
   const canSend = !agent.quick && !agent.picking && !agent.readingSource &&
-    (!!instruction.trim() || (!agent.styleIds?.length && !!(agent.drafts.length || agent.historyIds?.length || agent.source)))
+    !!(instruction.trim() || agent.drafts.length || agent.historyIds?.length || agent.source)
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -113,7 +114,7 @@ export function AgentPanel({ agent, onClose, label, api, onApiChange }: {
       <span className="agent-emblem"><Icon name="agent" /></span>
       <div className="agent-heading"><h2 id="agent-title">画布 Agent</h2><p>你决定发送什么、保留什么</p></div>
       <button className="agent-button agent-badge" type="button" aria-haspopup="dialog" data-online={online}
-        title={online ? '在线模式 · ' + api.config?.model : '当前为本地模式'}
+        title={online ? '在线模式 · ' + api.config?.model : '当前为本地模式，可配置在线 API'}
         onClick={() => setConfigOpen(true)}>API 配置</button>
       <button className="agent-button agent-close" type="button" aria-label="关闭 Agent" onClick={onClose}><Icon name="close" /></button>
     </header>
@@ -152,7 +153,7 @@ export function AgentPanel({ agent, onClose, label, api, onApiChange }: {
           {turn.style && <button type="button" className="agent-chip" onClick={() => {
             const result = agent.locate(turn.style!)
             setFeedback(result.ok ? '' : explainError(result.code))
-          }}>修改图元 · {turn.style.objectIds.length} 项</button>}
+          }}>选中图元 · {turn.style.objectIds.length} 项</button>}
           {turn.history && <button type="button" className="agent-chip" onClick={() => {
             const result = agent.locate(turn.history!)
             setFeedback(result.ok ? '' : explainError(result.code))
@@ -202,14 +203,7 @@ export function AgentPanel({ agent, onClose, label, api, onApiChange }: {
           {agent.placement && <button type="button" className="agent-chip" onClick={() => agent.clearPlacement()}>已选放置区域 ×</button>}
         </>}
       </div>}
-      {!!agent.selectionCount && !agent.picking && !agent.readingSource && <div className="agent-source">
-        <button type="button" className="agent-button" aria-pressed={!!agent.styleIds?.length} onClick={() => {
-          const result = agent.toggleStyle()
-          setFeedback(result.ok ? '' : explainError(result.code))
-          if (result.ok) input.current?.focus({ preventScroll: true })
-        }}>{agent.styleIds?.length ? '取消改图指令' : '修改选中图元'}</button>
-        {agent.styleIds?.length ? <small>{agent.styleIds.length} 个图元待修改</small> : null}
-      </div>}
+      {usesSelection && <small className="agent-muteword">已选 {agent.selectionCount} 个图元，发送时一并带入</small>}
       {!!historyIds.length && <div className="agent-history-pending" aria-label="待发送的历史图元">{historyIds.map(id =>
         <button key={id} type="button" className="agent-chip" onClick={() => agent.toggleHistory(id)}
           aria-label={"移除 " + (catalogNames.get(id) ?? '已删除图元')}>{catalogNames.get(id) ?? '已删除图元'} ×</button>)}</div>}
@@ -224,7 +218,7 @@ export function AgentPanel({ agent, onClose, label, api, onApiChange }: {
       <div className="agent-feedback" role="status">
         {feedback || agent.sourceError || (agent.readingSource ? '正在读取原文…' : '') || (agent.location?.missing ? `${agent.location.missing} 个图元已找不到，已定位其余对象。` : '')}
       </div>
-      <textarea ref={input} rows={2} maxLength={1000} value={instruction} aria-label="给 Agent 的指令" placeholder={agent.placement ? '可补充流程步骤，或直接使用原文' : agent.styleIds?.length
+      <textarea ref={input} rows={2} maxLength={1000} value={instruction} aria-label="给 Agent 的指令" placeholder={agent.placement ? '可补充流程步骤，或直接使用原文' : usesSelection
           ? '例如：改成橙色虚线，线宽 4' : '直接提问，或补充本次消息'}
         onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
         onKeyDown={event => {
@@ -241,8 +235,17 @@ export function AgentPanel({ agent, onClose, label, api, onApiChange }: {
       </div>
     </form>
     {configOpen && <AgentApiDialog config={api.config} online={online}
-      onApply={config => { onApiChange({ config, online: true }); setConfigOpen(false); setFeedback('') }}
+      onApply={config => {
+        const saved = onApiChange({ config, online: true })
+        setConfigOpen(false)
+        setFeedback(saved ? '' : '当前页已启用在线模式，浏览器未能保存配置。')
+      }}
       onLocal={() => { onApiChange({ config: api.config, online: false }); setConfigOpen(false); setFeedback('') }}
+      onClear={() => {
+        const cleared = onApiChange({ online: true })
+        setConfigOpen(false)
+        setFeedback(cleared ? '' : '当前页已清除配置，浏览器未能删除已保存的配置。')
+      }}
       onCancel={() => setConfigOpen(false)} />}
   </section>
 }

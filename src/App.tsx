@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import type { AgentApiConfig } from './agent/apiConfig'
+import { loadAgentApi, saveAgentApi, type AgentApiConfig } from './agent/apiConfig'
 import { hasBinding, isConnector } from './core/connections'
 import type { SceneAddress } from './core/sceneGraph'
 import { connectorTool, curveTool } from './editor/FabricSurface'
@@ -20,7 +20,7 @@ export function App() {
   const [expanded, setExpanded] = useState(true)
   const [sidebarWidth, setSidebarWidth] = useState(240)
   const [windowWidth, setWindowWidth] = useState(window.innerWidth)
-  const [agentApi, setAgentApi] = useState<{ config?: AgentApiConfig; online: boolean }>({ online: false })
+  const [agentApi, setAgentApi] = useState<{ config?: AgentApiConfig; online: boolean }>(() => ({ config: loadAgentApi(), online: true }))
   const [openAgentGeneration, setOpenAgentGeneration] = useState<number>()
   const launcher = useRef<HTMLButtonElement>(null)
   const returnAgentFocus = useRef(false)
@@ -39,6 +39,11 @@ export function App() {
   const agentOpen = openAgentGeneration === agent.generation
   const compactAgent = agentOpen && windowWidth < 640
   const sidebarShown = expanded && !compactAgent
+
+  function updateAgentApi(next: typeof agentApi) {
+    setAgentApi(next)
+    return next.config === agentApi.config || saveAgentApi(next.config)
+  }
 
   function closeAgent() {
     agent.close()
@@ -157,10 +162,8 @@ export function App() {
             </div>
           </div>
           <button type="button" className="agent-launcher" ref={launcher} aria-controls="canvas-agent" aria-expanded={agentOpen} hidden={agentOpen}
-            aria-disabled={editing} onClick={() => {
-              if (!editing && !editor.hasPendingProperties()) setOpenAgentGeneration(agent.generation)
-            }}><Icon name="agent" />Agent</button>
-          {agentOpen && <AgentPanel agent={agent} label={markLabel} onClose={closeAgent} api={agentApi} onApiChange={setAgentApi} />}
+            onClick={() => setOpenAgentGeneration(agent.generation)}><Icon name="agent" />Agent</button>
+          {agentOpen && <AgentPanel agent={agent} label={markLabel} onClose={closeAgent} api={agentApi} onApiChange={updateAgentApi} focusOnOpen={!editing && !editor.hasPendingProperties()} />}
         </div>
         <footer className="statusbar">
           <div className="status-meta"><span role="status">{status}</span><span className="separator" aria-hidden="true" /><span>{hint}{agentHint ? ' · 右键与 Agent 交流' : ''}</span></div>

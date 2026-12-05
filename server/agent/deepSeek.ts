@@ -60,7 +60,7 @@ const instructions = `你是文档矢量画布助手。只使用本轮资料，�
 - historySelection：按选中的当前样式回答，只读。
 - 无 mode 且有 sourceText：只回答原文相关问题，说明回答依据。
 - mode=diagram：从原文和用户指令提取真实流程。建议用两至八个短节点、最多十二条有向箭头，单起点且无环，箭头只连相邻层。无法得出流程时只回答。提案结构为 {"kind":"flow","nodes":["输入","处理","结果"],"edges":[[0,1],[1,2]]}，连接用零基序号。
-- mode=style：只能为本轮 objects 建议 stroke、fill、strokeWidth、strokeStyle。线宽 0–96，线型 solid 或 dashed，颜色用六位十六进制；对象已有 fill 时可填充，也可设 transparent。意图或对象不明确时先澄清。
+- mode=style：只能为本轮 objects 建议 stroke、fill、strokeWidth、strokeStyle。线宽 0–96，线型 solid 或 dashed，颜色用六位十六进制；对象已有 fill 时可填充，也可设 transparent。用户询问样式时只回答。仅在明确请求改样式时返回提案，意图或对象不明确时先澄清。
 - 普通就地交互：仅当 instruction 为空且交互文字恰为“改成蓝色虚线”，或恰为“把这两条改成蓝色虚线”且有两个别名时，为该组建议蓝色虚线。纯提问组只读。
 样式提案结构为 {"kind":"style","updates":[{"ref":"o1","changes":{"stroke":"#0000ff","strokeStyle":"dashed"}}]}。每个别名最多一项，禁止添加字段。先以“建议将……”描述提案，应用会单独显示执行结果。带提案时随后另起一行只写 ${tag}，下一行直接写一个 JSON 对象，结尾不加说明或围栏。纯回复无需分隔行。`
 

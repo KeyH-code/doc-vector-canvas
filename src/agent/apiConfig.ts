@@ -25,3 +25,25 @@ export function validApiModel(model: string) {
 export function validApiKey(key: string) {
   return /^[\x21-\x7e]{0,4096}$/.test(key)
 }
+
+const settingsKey = 'doc-vector-canvas.agent-api'
+
+export function loadAgentApi(): AgentApiConfig | undefined {
+  try {
+    const stored = window.localStorage.getItem(settingsKey)
+    if (!stored) return
+    const config = JSON.parse(stored) as Partial<AgentApiConfig> | null
+    if (config && typeof config.baseUrl === 'string' && typeof config.model === 'string' && typeof config.apiKey === 'string' &&
+      chatEndpoint(config.baseUrl) && validApiModel(config.model) && validApiKey(config.apiKey)) {
+      return { baseUrl: config.baseUrl, model: config.model, apiKey: config.apiKey }
+    }
+  } catch { return undefined }
+}
+
+export function saveAgentApi(config?: AgentApiConfig) {
+  try {
+    if (config) window.localStorage.setItem(settingsKey, JSON.stringify(config))
+    else window.localStorage.removeItem(settingsKey)
+    return true
+  } catch { return false }
+}

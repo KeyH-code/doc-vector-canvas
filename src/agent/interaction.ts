@@ -6,7 +6,8 @@ import { createAgentEditScope, type AgentPreview } from './editProposal'
 import { maxAgentSourceLength, type SourceReference } from './sourceReference'
 import { streamLocalAgent } from './localSimulator'
 import { consumeAgentStream } from './replyStream'
-import { buildAgentContext, type AgentContext, type AgentInteraction, type AgentModelRequest } from './selectionContext'
+import { locateScene } from '../core/sceneGraph'
+import { buildAgentContext, isAgentStyleable, type AgentContext, type AgentInteraction, type AgentModelRequest } from './selectionContext'
 
 export type AgentEditorContext = Readonly<{
   history: SceneHistory
@@ -35,7 +36,6 @@ export type AgentInteractionState = Readonly<{
   drafts: readonly AgentDraft[]
   turns: readonly AgentTurn[]
   historyIds?: readonly string[]
-  styleIds?: readonly string[]
   source?: SourceReference
   placement?: WorldBounds
   preview?: Readonly<{ turnId: number; view: AgentPreview }>
@@ -86,9 +86,9 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
     const abort = active?.abort
     active = candidate = undefined
     abort?.abort()
-    if (turnId === undefined && !state.quick && !(clearDrafts && (state.drafts.length || state.placement || state.styleIds)) && !(clearHistory && (state.historyIds?.length || state.source))) return
+    if (turnId === undefined && !state.quick && !(clearDrafts && (state.drafts.length || state.placement)) && !(clearHistory && (state.historyIds?.length || state.source))) return
     const next = { ...state, quick: undefined, preview: undefined, drafts: clearDrafts ? [] : state.drafts,
-      placement: clearDrafts ? undefined : state.placement, styleIds: clearDrafts ? undefined : state.styleIds,
+      placement: clearDrafts ? undefined : state.placement,
       historyIds: clearHistory ? undefined : state.historyIds, source: clearHistory ? undefined : state.source }
     if (turnId === undefined) publish(next)
     else changeTurn(turnId, { status: 'cancelled' }, next)
@@ -97,7 +97,8 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
   function sync(next: AgentEditorContext) {
     const replaced = current.projectGeneration !== next.projectGeneration || current.address.projectId !== next.address.projectId
     const resetScope = current.history !== next.history || current.address.pageId !== next.address.pageId
-    const interrupted = !sameSelection(current.selection, next.selection) || (!current.blocked && next.blocked)
+    const changedSelection = !sameSelection(current.selection, next.selection)
+    const interrupted = changedSelection || (!current.blocked && next.blocked)
     const pageChanged = current.address.pageId !== next.address.pageId
     current = next
     if (replaced) {
@@ -106,7 +107,7 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
       if (state.turns.length) publish({ drafts: [], turns: [] })
     } else if (resetScope || interrupted) {
       invalidate(resetScope, pageChanged)
-      if (state.styleIds) publish({ ...state, styleIds: undefined })
+      if (changedSelection && next.selection.length && state.source) publish({ ...state, source: undefined, placement: undefined })
     }
   }
 
@@ -114,7 +115,7 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
     if (current.blocked) return fail('editor-busy')
     if (!current.selection.length) return fail('invalid-selection')
     const quick = { address: { ...current.address }, objectIds: [...current.selection] }
-    publish({ ...state, quick, styleIds: undefined })
+    publish({ ...state, quick })
     return success
   }
 
@@ -145,7 +146,7 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
     const already = ids.includes(id)
     if (!already && !conversationObjects(state.turns, current.address).some(entry => entry.id === id)) return fail('unknown-object')
     if (!already && ids.length >= 16) return fail('limit-exceeded')
-    publish({ ...state, styleIds: undefined, historyIds: already ? ids.filter(item => item !== id) : [...ids, id] })
+    publish({ ...state, historyIds: already ? ids.filter(item => item !== id) : [...ids, id] })
     return success
   }
 
@@ -154,7 +155,7 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
     if (source && (source.address.projectId !== current.address.projectId || source.address.pageId !== current.address.pageId)) return fail('stale-context')
     if (source && (!source.text.trim() || source.text.length > maxAgentSourceLength)) return fail('source-length')
     invalidate()
-    publish({ ...state, source, placement: undefined, styleIds: undefined })
+    publish({ ...state, source, placement: undefined })
     return success
   }
 
@@ -166,26 +167,14 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
     return success
   }
 
-  function toggleStyle() {
-    if (current.blocked || state.quick) return fail('editor-busy')
-    if (state.styleIds?.length) {
-      invalidate()
-      publish({ ...state, styleIds: undefined })
-      return success
-    }
-    if (!current.selection.length) return fail('invalid-selection')
-    if (state.drafts.length) return fail('mixed-targets')
-    const styleIds = [...current.selection]
-    const checked = buildAgentContext(current.history.scene, current.address, [], '校验选区', { styleIds })
-    if (!checked.ok) return fail(checked.code)
-    invalidate()
-    publish({ ...state, styleIds, source: undefined, placement: undefined, historyIds: undefined })
-    return success
-  }
-
   function buildContext(instruction: string) {
-    return buildAgentContext(current.history.scene, current.address, state.drafts, instruction, {
-      historyIds: state.historyIds, sourceText: state.source?.text, placement: state.placement, styleIds: state.styleIds,
+    const { history, address, selection } = current
+    const scene = locateScene(history.scene, address)?.scene
+    const explicitContext = state.drafts.length || state.historyIds?.length || state.source
+    const styleIds = explicitContext || !scene ? undefined :
+      scene.objects.filter(object => selection.includes(object.id) && isAgentStyleable(object)).map(object => object.id)
+    return buildAgentContext(history.scene, address, state.drafts, instruction, {
+      historyIds: state.historyIds, sourceText: state.source?.text, placement: state.placement, styleIds,
     })
   }
 
@@ -198,14 +187,14 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
   }
 
   function startTurn(context: AgentContext, marks: readonly AgentDraft[], mode: AgentTurn['mode'], source: Source) {
-    const style = state.styleIds?.length ? { address: context.address, objectIds: state.styleIds } : undefined
+    const style = context.request.mode === 'style' ? { address: context.address, objectIds: context.targets.map(target => target.id) } : undefined
     const reference = state.source
     const history = state.historyIds?.length ? { address: context.address, objectIds: state.historyIds } : undefined
     const scope = createAgentEditScope(current.history, context)
     invalidate()
     const turnId = ++turnNumber, abort = new AbortController()
     const work = active = { turnId, abort }
-    publish({ ...state, drafts: [], historyIds: undefined, placement: undefined, styleIds: undefined, turns: [...state.turns, {
+    publish({ ...state, drafts: [], historyIds: undefined, placement: undefined, turns: [...state.turns, {
       id: turnId, mode, instruction: context.request.instruction, marks, history, style, source: reference, text: '', status: 'streaming',
     }] })
 
@@ -253,6 +242,6 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
     return { ...success, history: result.history }
   }
 
-  return { sync, attachSource, setPlacement, toggleStyle, toggleHistory, beginDraft, confirmDraft, cancelDraft, removeDraft, send, discard, keep,
+  return { sync, attachSource, setPlacement, toggleHistory, beginDraft, confirmDraft, cancelDraft, removeDraft, send, discard, keep,
     interrupt: () => invalidate(), close: () => invalidate(true) }
 }

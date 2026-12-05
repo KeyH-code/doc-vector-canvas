@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { chatEndpoint, defaultAgentApi, validApiKey, validApiModel, type AgentApiConfig } from '../agent/apiConfig'
 
-export function AgentApiDialog({ config, online, onApply, onLocal, onCancel }: {
+export function AgentApiDialog({ config, online, onApply, onLocal, onClear, onCancel }: {
   config?: AgentApiConfig; online: boolean
-  onApply: (config: AgentApiConfig) => void; onLocal: () => void; onCancel: () => void
+  onApply: (config: AgentApiConfig) => void; onLocal: () => void; onClear: () => void; onCancel: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [baseUrl, setBaseUrl] = useState(config?.baseUrl ?? defaultAgentApi.baseUrl)
@@ -20,7 +20,7 @@ export function AgentApiDialog({ config, online, onApply, onLocal, onCancel }: {
   return <dialog ref={dialog} className="agent-api-dialog" aria-labelledby="agent-api-title"
     onCancel={event => { event.preventDefault(); onCancel() }} onKeyDown={event => event.stopPropagation()}>
     <h2 id="agent-api-title">API 配置</h2>
-    <p>填写支持 Chat Completions 流式接口的服务。配置在当前页面有效。</p>
+    <p>填写支持 Chat Completions 流式接口的服务。配置保存在当前浏览器，下次打开时默认在线。</p>
     <form noValidate onSubmit={event => {
       event.preventDefault()
       const settings = { baseUrl: baseUrl.trim(), model: model.trim(), apiKey: apiKey.trim() }
@@ -45,6 +45,7 @@ export function AgentApiDialog({ config, online, onApply, onLocal, onCancel }: {
       </label>
       {error && <div className="agent-feedback" role="alert">{error}</div>}
       <div className="agent-actions">
+        {config && <button className="agent-button" type="button" onClick={onClear}>清除配置</button>}
         {online && <button className="agent-button" type="button" onClick={onLocal}>切回本地</button>}
         <button className="agent-button" type="button" onClick={onCancel}>取消</button>
         <button className="agent-button agent-primary" type="submit">保存并启用在线模式</button>

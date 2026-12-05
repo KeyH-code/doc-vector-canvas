@@ -129,7 +129,7 @@ test('离线全流程：引用原文、生成图元、局部改图、撤销、�
   }
 
   await button(page, '选中箭头 1').click()
-  await button(page, '修改选中图元').click()
+  await expect(panel(page).getByText('已选 1 个图元，发送时一并带入')).toBeVisible()
   await panel(page).getByRole('textbox').fill('改成橙色虚线，线宽 4')
   await button(page, '发送').click()
   await expect(panel(page).getByText(/#ea580c.*虚线.*线宽 4/)).toBeVisible()
@@ -221,18 +221,37 @@ test('页面配置 API，回车与发送按钮直接使用配置的模型和本�
     const messages = outgoing[0].body.messages as { role: string; content: string }[]
     expect(JSON.parse(messages[1].content)).toEqual(expectedContext)
     expect(JSON.stringify(outgoing[0].body)).not.toContain('test-token')
-    await button(page, '不保留').click()
     await expect(button(page, '选中箭头 1')).toHaveCount(0)
-    await input.fill('解释这段文字')
+    await button(page, '保留').click()
+    await button(page, '选中箭头 1').click()
+    await expect(panel(page).getByText('已选 1 个图元，发送时一并带入')).toBeVisible()
+    expect(outgoing).toHaveLength(1)
+    await input.fill('把这个箭头改成橙色')
     await button(page, '发送').click()
     await expect(panel(page).getByText('已收到问题。')).toBeVisible()
     expect(outgoing).toHaveLength(2)
+    const selection = (outgoing[1].body.messages as { role: string; content: string }[])[1]
+    expect(JSON.parse(selection.content)).toEqual({
+      instruction: '把这个箭头改成橙色', interactions: [], mode: 'style',
+      objects: [{ ref: 'o1', type: 'arrow', style: { stroke: '#5371a6', strokeWidth: 2, strokeStyle: 'solid' } }],
+    })
 
     await button(page, 'API 配置').click()
     await config.getByRole('button', { name: '切回本地' }).click()
     await expect(button(page, 'API 配置')).toHaveAttribute('data-online', 'false')
     await page.reload()
     await button(page, 'Agent').click()
+    await expect(button(page, 'API 配置')).toHaveAttribute('data-online', 'true')
+    await input.fill('继续在线提问')
+    await input.press('Enter')
+    await expect(panel(page).getByText('已收到问题。')).toBeVisible()
+    expect(outgoing).toHaveLength(3)
+    expect(outgoing[2]).toMatchObject({ authorization: 'Bearer test-token', body: { model: 'provider-model' } })
+    await button(page, 'API 配置').click()
+    await config.getByRole('button', { name: '清除配置' }).click()
+    await page.reload()
+    await button(page, 'Agent').click()
+    await expect(button(page, 'API 配置')).toHaveAttribute('data-online', 'false')
     await button(page, 'API 配置').click()
     await expect(config.getByLabel('API Key')).toHaveValue('')
   } finally {
