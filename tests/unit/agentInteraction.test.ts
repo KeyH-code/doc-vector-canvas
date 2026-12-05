@@ -39,35 +39,33 @@ function setup(stream: (request: AgentModelRequest, signal: AbortSignal) => Asyn
 }
 
 describe('A1.2 · Agent 会话', () => {
-  it('在线确认前不启动模型；确认时发送与审阅 JSON 一致的本轮数据', async () => {
+  it('在线发送只传本轮上下文，并把建议留在待保留预览', async () => {
     const run = setup()
     const sent: AgentModelRequest[] = []
     run.mark()
-    const review = run.agent.prepareOnline('')
-    if (!review.ok) throw new Error(review.code)
     expect(run.snapshot().turns).toHaveLength(0)
-    const plan = run.agent.sendOnline(review.review, (request, signal) => { sent.push(request); return valid(request, signal) })
-    if (!plan.ok) throw new Error(plan.code)
-    await plan.done
-    expect(sent).toEqual([JSON.parse(review.review.payload)])
+    const result = run.agent.send('', (request, signal) => { sent.push(request); return valid(request, signal) })
+    if (!result.ok) throw new Error(result.code)
+    await result.done
+    expect(sent).toEqual([{
+      instruction: '', interactions: [{ text: '改成蓝色虚线', refs: ['o1', 'o2'] }],
+      objects: ['o1', 'o2'].map(ref => ({ ref, type: 'arrow', style: { stroke: '#243f70', strokeWidth: 3, strokeStyle: 'solid' } })),
+    }])
     expect(run.snapshot().turns[0].mode).toBe('deepseek')
     expect(run.snapshot().preview?.view.writtenIds).toEqual(['incoming', 'main'])
-    expect(run.agent.sendOnline(review.review, valid)).toEqual({ ok: false, code: 'stale-context' })
+    expect(run.history.past).toHaveLength(0)
   })
 
-  it('审核后切页再切回或移除标记，都必须重新审核才能发送', () => {
+  it('切页或移除标记后，空上下文不触发在线请求', () => {
     const run = setup()
+    const provider = () => { throw new Error('unexpected send') }
     run.mark()
-    const review = run.agent.prepareOnline('')
-    if (!review.ok) throw new Error(review.code)
     run.sync({ address: { ...address, pageId: 'p1' } })
     run.sync({ address })
-    expect(run.agent.sendOnline(review.review, valid)).toEqual({ ok: false, code: 'stale-context' })
+    expect(run.agent.send('', provider)).toEqual({ ok: false, code: 'invalid-instruction' })
     run.mark()
-    const next = run.agent.prepareOnline('')
-    if (!next.ok) throw new Error(next.code)
     run.agent.removeDraft(run.snapshot().drafts[0].number)
-    expect(run.agent.sendOnline(next.review, valid)).toEqual({ ok: false, code: 'stale-context' })
+    expect(run.agent.send('', provider)).toEqual({ ok: false, code: 'invalid-instruction' })
     expect(run.snapshot().turns).toHaveLength(0)
   })
 

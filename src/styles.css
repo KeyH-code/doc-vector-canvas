@@ -297,15 +297,12 @@ button:focus-visible { outline: 2px solid var(--selection); outline-offset: 2px;
 .agent-quick > p { margin: 4px 0 7px; color: var(--muted); font-size: 12px; }
 .agent-quick textarea { display: block; }
 .agent-quick .agent-actions { justify-content: end; margin-top: 7px; }
-.agent-online-confirm { width: min(570px, 92vw); max-height: 88dvh; padding: 16px; border: 1px solid var(--active-line); border-radius: 12px; background: var(--surface); color: var(--ink); }
-.agent-online-confirm::backdrop { background: #18203066; }
-.agent-online-confirm h2 { margin: 0; font-size: 17px; }
-.agent-online-confirm p { margin: 8px 0; color: var(--muted); }
-.agent-online-confirm pre { overflow: auto; max-height: min(43dvh, 360px); margin: 0; padding: 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--sheet); font: 12px/1.45 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
-.agent-online-confirm .agent-actions { justify-content: end; }
-.agent-online-confirm code { overflow-wrap: anywhere; }
+.agent-api-dialog { width: min(445px, 92vw); max-height: 88dvh; padding: 16px; border: 1px solid var(--active-line); border-radius: 12px; background: var(--surface); color: var(--ink); }
+.agent-api-dialog::backdrop { background: #18203066; }
+.agent-api-dialog h2 { margin: 0; font-size: 17px; }
+.agent-api-dialog p { margin: 8px 0; color: var(--muted); }
+.agent-api-dialog .agent-actions { justify-content: end; }
 .agent-badge[data-online='true'] { color: var(--accent); border-color: var(--active-line); background: var(--active-bg); }
-.agent-api-dialog { width: min(445px, 92vw); }
 .agent-api-dialog form { display: grid; gap: 11px; margin-top: 12px; }
 .agent-api-dialog label { display: grid; gap: 4px; font-weight: 650; }
 .agent-api-dialog input { width: 100%; padding: 7px 9px; border: 1px solid var(--control-line); border-radius: 6px; background: var(--sheet); color: var(--ink); font: inherit; }

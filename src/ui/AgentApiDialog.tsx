@@ -17,7 +17,7 @@ export function AgentApiDialog({ config, online, onApply, onLocal, onCancel }: {
     return () => { if (element.open) element.close() }
   }, [])
 
-  return <dialog ref={dialog} className="agent-online-confirm agent-api-dialog" aria-labelledby="agent-api-title"
+  return <dialog ref={dialog} className="agent-api-dialog" aria-labelledby="agent-api-title"
     onCancel={event => { event.preventDefault(); onCancel() }} onKeyDown={event => event.stopPropagation()}>
     <h2 id="agent-api-title">API 配置</h2>
     <p>填写支持 Chat Completions 流式接口的服务。配置在当前页面有效。</p>

@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react'
-import { chatEndpoint, type AgentApiConfig } from '../agent/apiConfig'
+import type { AgentApiConfig } from '../agent/apiConfig'
 import { AgentApiDialog } from './AgentApiDialog'
 import type { SourceReference } from '../agent/sourceReference'
-import type { AgentDraft, AgentOnlineReview } from '../agent/interaction'
+import type { AgentDraft } from '../agent/interaction'
 import type { CanvasObject } from '../core/scene'
 import type { EditorAgent } from '../editor/useEditor'
 import { Icon } from './Icon'
@@ -56,7 +56,6 @@ export function AgentPanel({ agent, onClose, label, api, onApiChange }: {
   const [catalog, setCatalog] = useState(false)
   const online = api.online && !!api.config
   const [configOpen, setConfigOpen] = useState(false)
-  const [review, setReview] = useState<{ content: AgentOnlineReview; config: AgentApiConfig }>()
   const input = useRef<HTMLTextAreaElement>(null)
   const transcript = useRef<HTMLDivElement>(null)
   const tray = useRef<HTMLDivElement>(null)
@@ -69,40 +68,19 @@ export function AgentPanel({ agent, onClose, label, api, onApiChange }: {
   }, [agent.turns])
   useLayoutEffect(() => { if (tray.current) tray.current.scrollTop = tray.current.scrollHeight }, [agent.drafts])
 
+  const canSend = !agent.quick && !agent.picking && !agent.readingSource &&
+    (!!instruction.trim() || (!agent.styleIds?.length && !!(agent.drafts.length || agent.historyIds?.length || agent.source)))
+
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (composing.current || agent.picking || agent.readingSource) return
-    if (online && api.config) {
-      const prepared = agent.prepareOnline(instruction)
-      if (!prepared.ok) setFeedback(explainError(prepared.code))
-      else { setFeedback(''); setReview({ content: prepared.review, config: api.config }) }
-      return
-    }
+    if (composing.current || !canSend) return
     follow.current = true
-    const result = agent.send(instruction)
+    const result = agent.send(instruction, online ? api.config : undefined)
     if (!result.ok) { setFeedback(explainError(result.code)); return }
-    sent()
-  }
-
-  function sent() {
     setInstruction('')
     setCatalog(false)
     setFeedback('')
     input.current?.focus({ preventScroll: true })
-  }
-
-  function cancelReview() {
-    if (review) agent.cancelOnline(review.content)
-    setReview(undefined)
-  }
-
-  function confirmOnline() {
-    if (!review) return
-    follow.current = true
-    const result = agent.sendOnline(review.content, review.config)
-    cancelReview()
-    if (!result.ok) { setFeedback(explainError(result.code)); return }
-    sent()
   }
 
   function chip(mark: AgentDraft) {
@@ -249,39 +227,24 @@ export function AgentPanel({ agent, onClose, label, api, onApiChange }: {
       <textarea ref={input} rows={2} maxLength={1000} value={instruction} aria-label="给 Agent 的指令" placeholder={agent.placement ? '可补充流程步骤，或直接使用原文' : agent.styleIds?.length
           ? '例如：改成橙色虚线，线宽 4' : '直接提问，或补充本次消息'}
         onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
+        onKeyDown={event => {
+          if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || composing.current ||
+              event.nativeEvent.keyCode === 229) return
+          event.preventDefault()
+          if (canSend && !event.repeat) event.currentTarget.form?.requestSubmit()
+        }}
         onChange={event => setInstruction(event.target.value)} />
-      <div className="agent-composer-footer"><small>{agent.drafts.length ? `${agent.drafts.length} 次交互待发送` : '右键已选图元可就地输入'} · {online ? '确认后联网' : '不联网'}</small>
-        <button type="submit" className="agent-button agent-primary" disabled={!!agent.quick || !!agent.picking || agent.readingSource || (!instruction.trim() && (!!agent.styleIds?.length || (!agent.drafts.length && !historyIds.length && !source)))}><Icon name="send" />{online ? '核对并发送' : agent.placement ? '生成流程图' : '发送'}</button>
+      <div className="agent-composer-footer"><small>{agent.drafts.length ? `${agent.drafts.length} 次交互待发送` : '右键已选图元可就地输入'} · {online ? '在线模式' : '不联网'}</small>
+        <button type="submit" className="agent-button agent-primary" disabled={!canSend} title="Enter 发送 · Shift+Enter 换行">
+          <Icon name="send" />{online || !agent.placement ? '发送' : '生成流程图'}
+        </button>
       </div>
     </form>
     {configOpen && <AgentApiDialog config={api.config} online={online}
       onApply={config => { onApiChange({ config, online: true }); setConfigOpen(false); setFeedback('') }}
       onLocal={() => { onApiChange({ config: api.config, online: false }); setConfigOpen(false); setFeedback('') }}
       onCancel={() => setConfigOpen(false)} />}
-    {review && <AgentOnlineConfirm review={review.content} config={review.config} onCancel={cancelReview} onSend={confirmOnline} />}
   </section>
-}
-
-function AgentOnlineConfirm({ review, config, onCancel, onSend }: {
-  review: AgentOnlineReview; config: AgentApiConfig; onCancel: () => void; onSend: () => void
-}) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  useLayoutEffect(() => {
-    const element = dialog.current!
-    element.showModal()
-    return () => { if (element.open) element.close() }
-  }, [])
-  return <dialog ref={dialog} className="agent-online-confirm" aria-labelledby="agent-online-title" onCancel={event => {
-    event.preventDefault(); onCancel()
-  }} onKeyDown={event => event.stopPropagation()}>
-    <h2 id="agent-online-title">确认在线发送</h2>
-    <p>接收地址 <code>{chatEndpoint(config.baseUrl)}</code></p>
-    <p>模型 <code>{config.model}</code>。以下数据将连同固定系统指令发送给所配置的服务。</p>
-    <pre tabIndex={0} aria-label="待发送的数据">{review.payload}</pre>
-    <p>确认只同意发送。收到建议后，仍需另点「保留」才会改画布。</p>
-    <div className="agent-actions"><button className="agent-button" type="button" autoFocus onClick={onCancel}>取消</button>
-      <button className="agent-button agent-primary" type="button" onClick={onSend}>确认发送</button></div>
-  </dialog>
 }
 
 function holdComposition(event: MouseEvent, composing: boolean) {

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AgentApiConfig } from '../agent/apiConfig'
 import { createApiSource } from '../agent/deepSeekSource'
-import { conversationObjects, createAgentInteraction, type AgentInteractionState, type AgentOnlineReview } from '../agent/interaction'
+import { conversationObjects, createAgentInteraction, type AgentInteractionState } from '../agent/interaction'
 import type { AgentInteraction } from '../agent/selectionContext'
 import type { ObjectChanges, SceneCommand } from '../core/commands'
 import { captureSelection, isConnector, offsetCopies } from '../core/connections'
@@ -732,9 +732,8 @@ export function useEditor(theme: 'light' | 'dark') {
       conversation: conversationObjects(agentState.turns, { projectId: project.id, pageId: pageId ?? null }), objects: scene.objects,
       toggleHistory: (id: string) => agentAction(() => { setAgentLocation(undefined); return agent.toggleHistory(id) }),
       confirmDraft: (text: string) => agentAction(() => agent.confirmDraft(text)), locate: locateAgentMark,
-      send: (text: string) => agentAction(() => agent.send(text)), cancelDraft: agent.cancelDraft, removeDraft: agent.removeDraft,
-      prepareOnline: (text: string) => agentAction(() => agent.prepareOnline(text)), cancelOnline: agent.cancelOnline,
-      sendOnline: (review: AgentOnlineReview, api: AgentApiConfig) => agentAction(() => agent.sendOnline(review, createApiSource(api))),
+      send: (text: string, api?: AgentApiConfig) => agentAction(() => agent.send(text, api ? createApiSource(api) : undefined)),
+      cancelDraft: agent.cancelDraft, removeDraft: agent.removeDraft,
       close: () => { clearAgentDrawing(); agent.close() }, discard: agent.discard, keep: keepAgentPreview } }
 }
 

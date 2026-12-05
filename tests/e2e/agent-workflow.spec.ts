@@ -162,7 +162,7 @@ test('离线全流程：引用原文、生成图元、局部改图、撤销、�
 })
 
 
-test('页面配置 API，确认后由本机服务发送配置的模型和已审阅的原文', async ({ page, baseURL }) => {
+test('页面配置 API，回车与发送按钮直接使用配置的模型和本轮原文', async ({ page, baseURL }) => {
   const outgoing: { path?: string; authorization?: string; body: Record<string, unknown> }[] = []
   const upstream = createServer(async (request, response) => {
     const chunks: Buffer[] = []
@@ -172,8 +172,9 @@ test('页面配置 API，确认后由本机服务发送配置的模型和已审�
     const event = (delta: object, finish_reason: string | null = null) =>
       'data: ' + JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] }) + '\n\n'
     const proposal = JSON.stringify({ kind: 'flow', nodes: ['Source', 'Result'], edges: [[0, 1]] })
+    const content = outgoing.length === 1 ? '已按指定原文整理。\n@@CANVAS_PROPOSAL@@\n' + proposal : '已收到问题。'
     response.writeHead(200, { 'Content-Type': 'text/event-stream' })
-    response.end(event({ content: '已按指定原文整理。\n@@CANVAS_PROPOSAL@@\n' + proposal }) +
+    response.end(event({ content }) +
       event({}, 'stop') + 'data: [DONE]\n\n')
   })
   await new Promise<void>((resolve, reject) => {
@@ -205,28 +206,27 @@ test('页面配置 API，确认后由本机服务发送配置的模型和已审�
     await drawRegion(page, '框选 PDF 原文', 200, 300, 20, 75, 195, 115)
     await expect(button(page, '第 1 页 · FIRST BASE TEXT')).toBeVisible()
     await drawRegion(page, '框选流程图放置区域', 200, 300, 5, 120, 195, 291)
-    await panel(page).getByRole('textbox').fill('整理流程')
-    await button(page, '核对并发送').click()
-    const dialog = page.getByRole('dialog', { name: '确认在线发送' })
-    await expect(dialog).toContainText(apiUrl + '/chat/completions')
-    await expect(dialog).toContainText('provider-model')
-    await expect(dialog).not.toContainText('test-token')
-    const review = JSON.parse((await dialog.locator('pre').textContent())!)
-    expect(review).toEqual({ instruction: '整理流程', interactions: [], objects: [], sourceText: 'FIRST BASE TEXT', mode: 'diagram' })
+    const input = panel(page).getByRole('textbox')
+    await input.fill('整理流程')
     expect(outgoing).toEqual([])
-    await dialog.getByRole('button', { name: '取消', exact: true }).click()
-    expect(outgoing).toEqual([])
-    await button(page, '核对并发送').click()
-    await dialog.getByRole('button', { name: '确认发送', exact: true }).click()
+    await input.press('Enter')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    const expectedContext = { instruction: '整理流程', interactions: [], objects: [], sourceText: 'FIRST BASE TEXT', mode: 'diagram' }
     await expect(panel(page).getByText('新增 5 个可编辑图元')).toBeVisible()
     expect(outgoing).toHaveLength(1)
     expect(outgoing[0]).toMatchObject({ path: '/v1/chat/completions', authorization: 'Bearer test-token', body: {
       model: 'provider-model', stream: true,
-      messages: [{ role: 'system', content: expect.any(String) }, { role: 'user', content: JSON.stringify(review) }],
+      messages: [{ role: 'system', content: expect.any(String) }, { role: 'user', content: expect.any(String) }],
     } })
+    const messages = outgoing[0].body.messages as { role: string; content: string }[]
+    expect(JSON.parse(messages[1].content)).toEqual(expectedContext)
     expect(JSON.stringify(outgoing[0].body)).not.toContain('test-token')
     await button(page, '不保留').click()
     await expect(button(page, '选中箭头 1')).toHaveCount(0)
+    await input.fill('解释这段文字')
+    await button(page, '发送').click()
+    await expect(panel(page).getByText('已收到问题。')).toBeVisible()
+    expect(outgoing).toHaveLength(2)
 
     await button(page, 'API 配置').click()
     await config.getByRole('button', { name: '切回本地' }).click()

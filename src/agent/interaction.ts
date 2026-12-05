@@ -42,7 +42,6 @@ export type AgentInteractionState = Readonly<{
 }>
 
 type Source = (request: AgentModelRequest, signal: AbortSignal) => AsyncIterable<unknown>
-export type AgentOnlineReview = Readonly<{ payload: string }>
 export function conversationObjects(turns: readonly AgentTurn[], address: SceneAddress) {
   const entries = new Map<string, { id: string; turns: number[] }>()
   for (const [index, turn] of turns.entries()) for (const mark of turn.marks) {
@@ -71,7 +70,6 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
   let draftNumber = 0, turnNumber = 0
   let active: { turnId: number; abort: AbortController } | undefined
   let candidate: Candidate | undefined
-  let online: { review: AgentOnlineReview; context: AgentContext; marks: readonly AgentDraft[] } | undefined
 
   function publish(next: AgentInteractionState) {
     if (next === state) return
@@ -87,7 +85,6 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
     const turnId = active?.turnId ?? state.preview?.turnId
     const abort = active?.abort
     active = candidate = undefined
-    online = undefined
     abort?.abort()
     if (turnId === undefined && !state.quick && !(clearDrafts && (state.drafts.length || state.placement || state.styleIds)) && !(clearHistory && (state.historyIds?.length || state.source))) return
     const next = { ...state, quick: undefined, preview: undefined, drafts: clearDrafts ? [] : state.drafts,
@@ -117,7 +114,6 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
     if (current.blocked) return fail('editor-busy')
     if (!current.selection.length) return fail('invalid-selection')
     const quick = { address: { ...current.address }, objectIds: [...current.selection] }
-    online = undefined
     publish({ ...state, quick, styleIds: undefined })
     return success
   }
@@ -140,7 +136,6 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
 
   function removeDraft(number: number) {
     if (!state.drafts.some(draft => draft.number === number)) return
-    online = undefined
     publish({ ...state, drafts: state.drafts.filter(draft => draft.number !== number) })
   }
 
@@ -150,7 +145,6 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
     const already = ids.includes(id)
     if (!already && !conversationObjects(state.turns, current.address).some(entry => entry.id === id)) return fail('unknown-object')
     if (!already && ids.length >= 16) return fail('limit-exceeded')
-    online = undefined
     publish({ ...state, styleIds: undefined, historyIds: already ? ids.filter(item => item !== id) : [...ids, id] })
     return success
   }
@@ -195,32 +189,12 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
     })
   }
 
-  function send(instruction: string) {
+  function send(instruction: string, provider?: Source) {
     if (current.blocked || state.quick) return fail('editor-busy')
     const marks = state.drafts
     const built = buildContext(instruction)
     if (!built.ok) return fail(built.code)
-    return startTurn(built.context, marks, 'local', stream)
-  }
-
-  function prepareOnline(instruction: string) {
-    if (current.blocked || state.quick) return fail('editor-busy')
-    const built = buildContext(instruction)
-    if (!built.ok) return fail(built.code)
-    const review = Object.freeze({ payload: JSON.stringify(built.context.request, null, 2) })
-    online = { review, context: built.context, marks: state.drafts }
-    return { ...success, review }
-  }
-
-  function cancelOnline(review: AgentOnlineReview) {
-    if (online?.review === review) online = undefined
-  }
-
-  function sendOnline(review: AgentOnlineReview, provider: Source) {
-    if (current.blocked || state.quick) return fail('editor-busy')
-    const approved = online
-    if (!approved || approved.review !== review || approved.marks !== state.drafts) return fail('stale-context')
-    return startTurn(approved.context, approved.marks, 'deepseek', provider)
+    return startTurn(built.context, marks, provider ? 'deepseek' : 'local', provider ?? stream)
   }
 
   function startTurn(context: AgentContext, marks: readonly AgentDraft[], mode: AgentTurn['mode'], source: Source) {
@@ -279,6 +253,6 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
     return { ...success, history: result.history }
   }
 
-  return { sync, attachSource, setPlacement, toggleStyle, toggleHistory, beginDraft, confirmDraft, cancelDraft, removeDraft, send, prepareOnline, cancelOnline, sendOnline, discard, keep,
+  return { sync, attachSource, setPlacement, toggleStyle, toggleHistory, beginDraft, confirmDraft, cancelDraft, removeDraft, send, discard, keep,
     interrupt: () => invalidate(), close: () => invalidate(true) }
 }

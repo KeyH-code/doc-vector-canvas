@@ -5,7 +5,6 @@ import { agentSelectionFixture } from '../fixtures/projects/agentSelectionFixtur
 
 const route = '/api/agent/chat'
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
-const confirmation = (page: Page) => page.getByRole('dialog', { name: '确认在线发送' })
 
 async function save(page: Page) {
   const pending = page.waitForEvent('download')
@@ -43,16 +42,9 @@ test('原创三箭头经 DeepSeek 真流式回复、受限保留与一次撤销'
   await mark('选中箭头 3', '第三条表示什么？')
   await button(page, 'API 配置').click()
   await page.getByRole('dialog', { name: 'API 配置' }).getByRole('button', { name: '保存并启用在线模式' }).click()
-  await button(page, '核对并发送').click()
-  const consent = confirmation(page)
-  await expect(consent).toBeVisible()
   expect(requests).toEqual([])
-  await consent.getByRole('button', { name: '取消', exact: true }).click()
-  expect(requests).toEqual([])
-  await button(page, '核对并发送').click()
-  const shown = JSON.parse(await consent.locator('pre').innerText())
-  expect(shown).toEqual({ instruction: '', interactions: [{ text: '改成蓝色虚线', refs: ['o1', 'o2'] }, { text: '第三条表示什么？', refs: ['o3'] }],
-    objects: ['o1', 'o2', 'o3'].map(ref => ({ ref, type: 'arrow', style: { stroke: '#243f70', strokeWidth: 5, strokeStyle: 'solid' } })) })
+  const expectedContext = { instruction: '', interactions: [{ text: '改成蓝色虚线', refs: ['o1', 'o2'] }, { text: '第三条表示什么？', refs: ['o3'] }],
+    objects: ['o1', 'o2', 'o3'].map(ref => ({ ref, type: 'arrow', style: { stroke: '#243f70', strokeWidth: 5, strokeStyle: 'solid' } })) }
 
   await page.locator('.agent-transcript').evaluate(log => {
     const trial = document.createElement('output')
@@ -64,7 +56,7 @@ test('原创三箭头经 DeepSeek 真流式回复、受限保留与一次撤销'
     }).observe(log, { subtree: true, characterData: true, childList: true })
   })
   const onlineResponse = page.waitForResponse(response => response.url() === `${origin}${route}`, { timeout: 45_000 })
-  await consent.getByRole('button', { name: '确认发送', exact: true }).click()
+  await button(page, '发送').click()
   const response = await onlineResponse
   expect(response.status()).toBe(200)
   expect(response.headers()['content-type']).toContain('application/x-ndjson')
@@ -72,7 +64,7 @@ test('原创三箭头经 DeepSeek 真流式回复、受限保留与一次撤销'
   await expect(button(page, '保留')).toBeVisible({ timeout: 45_000 })
   const segments = Number(await page.locator('#deepseek-test-stream').textContent())
   expect(segments).toBeGreaterThan(1)
-  expect(requests.map(body => JSON.parse(body))).toEqual([{ baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', context: shown }])
+  expect(requests.map(body => JSON.parse(body))).toEqual([{ baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', context: expectedContext }])
   expect(await save(page)).toBe(baseline)
   await page.screenshot({ path: testInfo.outputPath('deepseek-online.png') })
   await button(page, '保留').click()
@@ -89,11 +81,10 @@ test('原创三箭头经 DeepSeek 真流式回复、受限保留与一次撤销'
 
   await page.route(`**${route}`, intercepted => intercepted.abort())
   await page.getByRole('textbox', { name: '给 Agent 的指令' }).fill('这个流程怎么读？')
-  await button(page, '核对并发送').click()
-  await confirmation(page).getByRole('button', { name: '确认发送', exact: true }).click()
+  await page.getByRole('textbox', { name: '给 Agent 的指令' }).press('Enter')
   await expect(page.getByText(/API 请求失败或回复中断/)).toBeVisible()
   await expect(button(page, '保留')).toBeHidden()
   expect(await save(page)).toBe(baseline)
   expect(pageErrors).toEqual([])
-  console.log(`DeepSeek trial: ${segments} visible text updates, exact reviewed payload, guarded preview, commit/undo, interrupted request left file unchanged.`)
+  console.log(`DeepSeek trial: ${segments} visible text updates, exact current payload, guarded preview, commit/undo, interrupted request left file unchanged.`)
 })
