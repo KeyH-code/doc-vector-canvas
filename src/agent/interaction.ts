@@ -1,4 +1,5 @@
 import type { WorldBounds } from '../editor/viewport'
+import { AgentApiError } from './deepSeekSource'
 import type { SceneHistory } from '../core/history'
 import type { SceneAddress } from '../core/sceneGraph'
 import { createAgentEditScope, type AgentPreview } from './editProposal'
@@ -249,10 +250,10 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
         if (!prepared?.ok) { changeTurn(turnId, { status: 'failed', error: prepared?.code ?? 'out-of-scope' }); return }
         candidate = prepared
         changeTurn(turnId, { status: 'preview' }, { ...state, preview: { turnId, view: prepared.view } })
-      } catch {
+      } catch (error) {
         if (active === work) active = undefined
         else if (abort.signal.aborted) return
-        changeTurn(turnId, { status: 'failed', error: 'stream-error' })
+        changeTurn(turnId, { status: 'failed', error: error instanceof AgentApiError ? error.code : 'stream-error' })
       }
     }
     return { ...success, done: receive() }

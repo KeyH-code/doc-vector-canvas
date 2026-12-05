@@ -5,8 +5,6 @@ import type { AgentModelRequest } from '../../src/agent/selectionContext'
 import type { AgentStreamEvent } from '../../src/agent/replyStream'
 import { streamLines } from '../../src/agent/streamLines'
 
-export const deepSeekModel = 'deepseek-flash'
-const endpoint = 'https://api.deepseek.com/chat/completions'
 const tag = '@@CANVAS_PROPOSAL@@'
 const delimiter = `\n${tag}\n`
 const color = (value: unknown) => typeof value === 'string' && value.length === 7 && /^#[0-9a-f]{6}$/i.test(value)
@@ -66,10 +64,13 @@ const instructions = `你是文档矢量画布助手。只使用本轮资料，�
 - 普通就地交互：仅当 instruction 为空且交互文字恰为“改成蓝色虚线”，或恰为“把这两条改成蓝色虚线”且有两个别名时，为该组建议蓝色虚线。纯提问组只读。
 样式提案结构为 {"kind":"style","updates":[{"ref":"o1","changes":{"stroke":"#0000ff","strokeStyle":"dashed"}}]}。每个别名最多一项，禁止添加字段。先以“建议将……”描述提案，应用会单独显示执行结果。带提案时随后另起一行只写 ${tag}，下一行直接写一个 JSON 对象，结尾不加说明或围栏。纯回复无需分隔行。`
 
-export async function requestDeepSeek(value: AgentModelRequest, key: string, signal: AbortSignal) {
+export async function requestChatCompletion(value: AgentModelRequest, endpoint: string, model: string, key: string, signal: AbortSignal) {
+  const origin = new URL(endpoint).origin
+  const limits = origin === 'https://api.deepseek.com' ? { thinking: { type: 'disabled' }, max_tokens: 680 }
+    : origin === 'https://api.openai.com' ? { max_completion_tokens: 1200 } : { max_tokens: 680 }
   return fetch(endpoint, { method: 'POST', redirect: 'error', signal,
-    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-    body: JSON.stringify({ model: deepSeekModel, stream: true, thinking: { type: 'disabled' }, max_tokens: 680,
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...(key ? { Authorization: 'Bearer ' + key } : {}) },
+    body: JSON.stringify({ model, stream: true, ...limits,
       messages: [{ role: 'system', content: instructions }, { role: 'user', content: JSON.stringify(value) }] }) })
 }
 

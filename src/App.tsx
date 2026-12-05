@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import type { AgentApiConfig } from './agent/apiConfig'
 import { hasBinding, isConnector } from './core/connections'
 import type { SceneAddress } from './core/sceneGraph'
 import { connectorTool, curveTool } from './editor/FabricSurface'
@@ -19,6 +20,7 @@ export function App() {
   const [expanded, setExpanded] = useState(true)
   const [sidebarWidth, setSidebarWidth] = useState(240)
   const [windowWidth, setWindowWidth] = useState(window.innerWidth)
+  const [agentApi, setAgentApi] = useState<{ config?: AgentApiConfig; online: boolean }>({ online: false })
   const [openAgentGeneration, setOpenAgentGeneration] = useState<number>()
   const launcher = useRef<HTMLButtonElement>(null)
   const returnAgentFocus = useRef(false)
@@ -158,7 +160,7 @@ export function App() {
             aria-disabled={editing} onClick={() => {
               if (!editing && !editor.hasPendingProperties()) setOpenAgentGeneration(agent.generation)
             }}><Icon name="agent" />Agent</button>
-          {agentOpen && <AgentPanel agent={agent} label={markLabel} onClose={closeAgent} />}
+          {agentOpen && <AgentPanel agent={agent} label={markLabel} onClose={closeAgent} api={agentApi} onApiChange={setAgentApi} />}
         </div>
         <footer className="statusbar">
           <div className="status-meta"><span role="status">{status}</span><span className="separator" aria-hidden="true" /><span>{hint}{agentHint ? ' · 右键与 Agent 交流' : ''}</span></div>

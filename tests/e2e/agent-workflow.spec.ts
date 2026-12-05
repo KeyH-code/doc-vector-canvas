@@ -1,7 +1,10 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { readFile } from 'node:fs/promises'
 import { safeUnzipSync } from '@web-ppt/core/zip'
 import { PDFDict, PDFDocument, PDFName, PDFNumber, StandardFonts } from 'pdf-lib'
 import { expect, test, type Page } from '@playwright/test'
+import { agentApiPath } from '../../src/agent/apiConfig'
 import { decodeProject } from '../../src/project/projectFile'
 import { pdfFixture } from '../fixtures/documents/pdfFixture'
 
@@ -158,35 +161,81 @@ test('离线全流程：引用原文、生成图元、局部改图、撤销、�
   expect(overlay?.keys().length).toBeGreaterThan(0)
 })
 
-test('在线审阅批准后才发送选中文字，固定供应商响应可生成流程图', async ({ page }) => {
-  test.skip(process.env.AGENT_MOCK_DEEPSEEK_TEST !== '1', '需要本机 DeepSeek 界面，供应商回复由浏览器拦截。')
-  const outgoing: unknown[] = []
-  await page.route('**/api/agent/deepseek', async route => {
-    outgoing.push(route.request().postDataJSON())
-    await route.fulfill({ contentType: 'application/x-ndjson', body: [
-      { kind: 'text-delta', text: '已按指定原文整理。' },
-      { kind: 'complete', proposal: { kind: 'flow', nodes: ['Source', 'Result'], edges: [[0, 1]] } },
-    ].map(value => JSON.stringify(value)).join('\n') + '\n' })
+
+test('页面配置 API，确认后由本机服务发送配置的模型和已审阅的原文', async ({ page, baseURL }) => {
+  const outgoing: { path?: string; authorization?: string; body: Record<string, unknown> }[] = []
+  const upstream = createServer(async (request, response) => {
+    const chunks: Buffer[] = []
+    for await (const chunk of request) chunks.push(Buffer.from(chunk))
+    outgoing.push({ path: request.url, authorization: request.headers.authorization,
+      body: JSON.parse(Buffer.concat(chunks).toString('utf8')) })
+    const event = (delta: object, finish_reason: string | null = null) =>
+      'data: ' + JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] }) + '\n\n'
+    const proposal = JSON.stringify({ kind: 'flow', nodes: ['Source', 'Result'], edges: [[0, 1]] })
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    response.end(event({ content: '已按指定原文整理。\n@@CANVAS_PROPOSAL@@\n' + proposal }) +
+      event({}, 'stop') + 'data: [DONE]\n\n')
   })
-  await page.goto('/')
-  await open(page, 'source.pdf', 'application/pdf', pdfFixture())
-  await button(page, 'Agent').click()
-  await drawRegion(page, '框选 PDF 原文', 200, 300, 20, 75, 195, 115)
-  await expect(button(page, '第 1 页 · FIRST BASE TEXT')).toBeVisible()
-  await drawRegion(page, '框选流程图放置区域', 200, 300, 5, 120, 195, 291)
-  await panel(page).getByRole('checkbox', { name: /DeepSeek 在线试验/ }).check()
-  await panel(page).getByRole('textbox').fill('整理流程')
-  await button(page, '核对并发送').click()
-  const dialog = page.getByRole('dialog', { name: '确认发送至 DeepSeek' })
-  const review = JSON.parse((await dialog.locator('pre').textContent())!)
-  expect(review).toEqual({ instruction: '整理流程', interactions: [], objects: [], sourceText: 'FIRST BASE TEXT', mode: 'diagram' })
-  expect(outgoing).toEqual([])
-  await dialog.getByRole('button', { name: '取消', exact: true }).click()
-  expect(outgoing).toEqual([])
-  await button(page, '核对并发送').click()
-  await dialog.getByRole('button', { name: '确认发送至 DeepSeek', exact: true }).click()
-  await expect(panel(page).getByText('新增 5 个可编辑图元')).toBeVisible()
-  expect(outgoing).toEqual([review])
-  await button(page, '不保留').click()
-  await expect(button(page, '选中箭头 1')).toHaveCount(0)
+  await new Promise<void>((resolve, reject) => {
+    upstream.once('error', reject)
+    upstream.listen(0, '127.0.0.1', resolve)
+  })
+  const apiUrl = 'http://127.0.0.1:' + (upstream.address() as AddressInfo).port + '/v1'
+  try {
+    const denied = await page.request.post(agentApiPath, { headers: { Origin: 'https://other.example' }, data: {} })
+    expect(denied.status()).toBe(403)
+    const invalid = await page.request.post(agentApiPath, { headers: { Origin: baseURL! }, data: {
+      baseUrl: 'http://example.com', model: 'provider-model',
+      context: { instruction: '整理流程', interactions: [], objects: [] },
+    } })
+    expect(invalid.status()).toBe(400)
+
+    await page.goto('/')
+    await open(page, 'source.pdf', 'application/pdf', pdfFixture())
+    await button(page, 'Agent').click()
+    await button(page, 'API 配置').click()
+    const config = page.getByRole('dialog', { name: 'API 配置' })
+    await config.getByLabel('Base URL').fill(apiUrl)
+    const key = config.getByLabel('API Key')
+    await expect(key).toHaveAttribute('type', 'password')
+    await key.fill('test-token')
+    await config.getByLabel('Model', { exact: true }).fill('provider-model')
+    await config.getByRole('button', { name: '保存并启用在线模式' }).click()
+    await expect(button(page, 'API 配置')).toHaveAttribute('data-online', 'true')
+    await drawRegion(page, '框选 PDF 原文', 200, 300, 20, 75, 195, 115)
+    await expect(button(page, '第 1 页 · FIRST BASE TEXT')).toBeVisible()
+    await drawRegion(page, '框选流程图放置区域', 200, 300, 5, 120, 195, 291)
+    await panel(page).getByRole('textbox').fill('整理流程')
+    await button(page, '核对并发送').click()
+    const dialog = page.getByRole('dialog', { name: '确认在线发送' })
+    await expect(dialog).toContainText(apiUrl + '/chat/completions')
+    await expect(dialog).toContainText('provider-model')
+    await expect(dialog).not.toContainText('test-token')
+    const review = JSON.parse((await dialog.locator('pre').textContent())!)
+    expect(review).toEqual({ instruction: '整理流程', interactions: [], objects: [], sourceText: 'FIRST BASE TEXT', mode: 'diagram' })
+    expect(outgoing).toEqual([])
+    await dialog.getByRole('button', { name: '取消', exact: true }).click()
+    expect(outgoing).toEqual([])
+    await button(page, '核对并发送').click()
+    await dialog.getByRole('button', { name: '确认发送', exact: true }).click()
+    await expect(panel(page).getByText('新增 5 个可编辑图元')).toBeVisible()
+    expect(outgoing).toHaveLength(1)
+    expect(outgoing[0]).toMatchObject({ path: '/v1/chat/completions', authorization: 'Bearer test-token', body: {
+      model: 'provider-model', stream: true,
+      messages: [{ role: 'system', content: expect.any(String) }, { role: 'user', content: JSON.stringify(review) }],
+    } })
+    expect(JSON.stringify(outgoing[0].body)).not.toContain('test-token')
+    await button(page, '不保留').click()
+    await expect(button(page, '选中箭头 1')).toHaveCount(0)
+
+    await button(page, 'API 配置').click()
+    await config.getByRole('button', { name: '切回本地' }).click()
+    await expect(button(page, 'API 配置')).toHaveAttribute('data-online', 'false')
+    await page.reload()
+    await button(page, 'Agent').click()
+    await button(page, 'API 配置').click()
+    await expect(config.getByLabel('API Key')).toHaveValue('')
+  } finally {
+    await new Promise<void>(resolve => upstream.close(() => resolve()))
+  }
 })

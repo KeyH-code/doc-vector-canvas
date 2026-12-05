@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react'
-import { deepSeekTrialEnabled } from '../agent/deepSeekSource'
+import { chatEndpoint, type AgentApiConfig } from '../agent/apiConfig'
+import { AgentApiDialog } from './AgentApiDialog'
 import type { SourceReference } from '../agent/sourceReference'
 import type { AgentDraft, AgentOnlineReview } from '../agent/interaction'
 import type { CanvasObject } from '../core/scene'
@@ -24,6 +25,13 @@ function explainError(code: string) {
     case 'missing-targets': case 'unknown-object': return '这些图元已找不到，无法定位或修改。'
     case 'invalid-instruction': return '请输入内容，单项最多 1000 字。'
     case 'stale-scope': case 'stale-context': return '画布状态已变化。请重新发起交互。'
+    case 'api-auth': return 'API 鉴权失败。请在 API 配置中检查 Key 和服务权限。'
+    case 'api-config': return 'API 配置或本轮请求无效。请核对地址、模型和本轮输入。'
+    case 'api-endpoint': return 'API 接口未找到，请检查 Base URL 和模型名称。'
+    case 'api-model': return 'API 拒绝了请求。请检查模型是否支持 Chat Completions 流式接口。'
+    case 'api-bridge': return '本机 API 连接不可用。请通过项目的开发服务或本机预览打开。'
+    case 'api-limit': return '请求过多或已有请求正在进行，请稍后再试。'
+    case 'api-timeout': return 'API 请求超时，请检查服务状态。'
     case 'no-changes': return '没有需要应用的变化。'
     default: return '没有应用任何改动。请检查交互范围或重试。'
   }
@@ -38,12 +46,17 @@ function objectNames(objects: readonly CanvasObject[]) {
   }))
 }
 
-export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onClose: () => void; label: Label }) {
+type ApiState = { config?: AgentApiConfig; online: boolean }
+
+export function AgentPanel({ agent, onClose, label, api, onApiChange }: {
+  agent: EditorAgent; onClose: () => void; label: Label; api: ApiState; onApiChange: (state: ApiState) => void
+}) {
   const [instruction, setInstruction] = useState('')
   const [feedback, setFeedback] = useState('')
   const [catalog, setCatalog] = useState(false)
-  const [online, setOnline] = useState(false)
-  const [review, setReview] = useState<AgentOnlineReview>()
+  const online = api.online && !!api.config
+  const [configOpen, setConfigOpen] = useState(false)
+  const [review, setReview] = useState<{ content: AgentOnlineReview; config: AgentApiConfig }>()
   const input = useRef<HTMLTextAreaElement>(null)
   const transcript = useRef<HTMLDivElement>(null)
   const tray = useRef<HTMLDivElement>(null)
@@ -59,10 +72,10 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
   function submit(event: FormEvent) {
     event.preventDefault()
     if (composing.current || agent.picking || agent.readingSource) return
-    if (deepSeekTrialEnabled && online) {
+    if (online && api.config) {
       const prepared = agent.prepareOnline(instruction)
       if (!prepared.ok) setFeedback(explainError(prepared.code))
-      else { setFeedback(''); setReview(prepared.review) }
+      else { setFeedback(''); setReview({ content: prepared.review, config: api.config }) }
       return
     }
     follow.current = true
@@ -79,14 +92,14 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
   }
 
   function cancelReview() {
-    if (review) agent.cancelOnline(review)
+    if (review) agent.cancelOnline(review.content)
     setReview(undefined)
   }
 
   function confirmOnline() {
     if (!review) return
     follow.current = true
-    const result = agent.sendOnline(review)
+    const result = agent.sendOnline(review.content, review.config)
     cancelReview()
     if (!result.ok) { setFeedback(explainError(result.code)); return }
     sent()
@@ -121,7 +134,9 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
     <header className="agent-head">
       <span className="agent-emblem"><Icon name="agent" /></span>
       <div className="agent-heading"><h2 id="agent-title">画布 Agent</h2><p>你决定发送什么、保留什么</p></div>
-      <span className="agent-badge">{online ? 'DeepSeek 在线' : '本地处理'}</span>
+      <button className="agent-button agent-badge" type="button" aria-haspopup="dialog" data-online={online}
+        title={online ? '在线模式 · ' + api.config?.model : '当前为本地模式'}
+        onClick={() => setConfigOpen(true)}>API 配置</button>
       <button className="agent-button agent-close" type="button" aria-label="关闭 Agent" onClick={onClose}><Icon name="close" /></button>
     </header>
     <div className="agent-catalog">
@@ -166,14 +181,14 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
           }}>历史图元 · {turn.history.objectIds.length} 项</button>}
           {turn.instruction && <p>{turn.instruction}</p>}
         </div></div>
-        <div className="agent-person"><span>Agent · {turn.mode === 'deepseek' ? 'DeepSeek 在线' : '本地处理'}</span><div className="agent-bubble" aria-busy={turn.status === 'streaming'}>
+        <div className="agent-person"><span>Agent · {turn.mode === 'deepseek' ? '在线 API' : '本地处理'}</span><div className="agent-bubble" aria-busy={turn.status === 'streaming'}>
           {turn.status === 'kept' && <><strong className="agent-outcome" role="status">已应用到画布</strong>
             {turn.text && <span className="agent-muteword">应用前的建议</span>}</>}
           {turn.status === 'discarded' && <strong className="agent-outcome" role="status">未应用，画布未改动</strong>}
           <p data-testid="agent-reply">{turn.text}</p>
           {turn.status === 'streaming' && <p className="agent-muteword">正在回复…</p>}
           {turn.status === 'failed' && <p className="agent-feedback">{turn.mode === 'deepseek' && turn.error === 'stream-error'
-            ? 'DeepSeek 请求失败或回复中断，未应用改动。请检查网络、API Key 与额度后重试。' : explainError(turn.error ?? '')}</p>}
+            ? 'API 请求失败或回复中断。请检查网络、Base URL 和模型后重试。' : explainError(turn.error ?? '')}</p>}
           {turn.status === 'cancelled' && <p className="agent-feedback">本次回复或建议已失效。</p>}
           {agent.preview?.turnId === turn.id && preview && <div className="agent-proposal">
             <strong>画布预览 · 尚未应用</strong>
@@ -238,13 +253,18 @@ export function AgentPanel({ agent, onClose, label }: { agent: EditorAgent; onCl
       <div className="agent-composer-footer"><small>{agent.drafts.length ? `${agent.drafts.length} 次交互待发送` : '右键已选图元可就地输入'} · {online ? '确认后联网' : '不联网'}</small>
         <button type="submit" className="agent-button agent-primary" disabled={!!agent.quick || !!agent.picking || agent.readingSource || (!instruction.trim() && (!!agent.styleIds?.length || (!agent.drafts.length && !historyIds.length && !source)))}><Icon name="send" />{online ? '核对并发送' : agent.placement ? '生成流程图' : '发送'}</button>
       </div>
-      {deepSeekTrialEnabled && <label className="agent-online-option"><input type="checkbox" checked={online} onChange={event => setOnline(event.target.checked)} />DeepSeek 在线试验（发送前核对）</label>}
     </form>
-    {review && <AgentOnlineConfirm review={review} onCancel={cancelReview} onSend={confirmOnline} />}
+    {configOpen && <AgentApiDialog config={api.config} online={online}
+      onApply={config => { onApiChange({ config, online: true }); setConfigOpen(false); setFeedback('') }}
+      onLocal={() => { onApiChange({ config: api.config, online: false }); setConfigOpen(false); setFeedback('') }}
+      onCancel={() => setConfigOpen(false)} />}
+    {review && <AgentOnlineConfirm review={review.content} config={review.config} onCancel={cancelReview} onSend={confirmOnline} />}
   </section>
 }
 
-function AgentOnlineConfirm({ review, onCancel, onSend }: { review: AgentOnlineReview; onCancel: () => void; onSend: () => void }) {
+function AgentOnlineConfirm({ review, config, onCancel, onSend }: {
+  review: AgentOnlineReview; config: AgentApiConfig; onCancel: () => void; onSend: () => void
+}) {
   const dialog = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
     const element = dialog.current!
@@ -254,12 +274,13 @@ function AgentOnlineConfirm({ review, onCancel, onSend }: { review: AgentOnlineR
   return <dialog ref={dialog} className="agent-online-confirm" aria-labelledby="agent-online-title" onCancel={event => {
     event.preventDefault(); onCancel()
   }} onKeyDown={event => event.stopPropagation()}>
-    <h2 id="agent-online-title">确认发送至 DeepSeek</h2>
-    <p>接收方：DeepSeek（api.deepseek.com）。下方是这次要发送的数据，另附固定服务指令。若引用原文，只发送这里列出的文字。不自动附带文件名、截图或历史对话。请勿发送敏感内容。</p>
+    <h2 id="agent-online-title">确认在线发送</h2>
+    <p>接收地址 <code>{chatEndpoint(config.baseUrl)}</code></p>
+    <p>模型 <code>{config.model}</code>。以下数据将连同固定系统指令发送给所配置的服务。</p>
     <pre tabIndex={0} aria-label="待发送的数据">{review.payload}</pre>
     <p>确认只同意发送。收到建议后，仍需另点「保留」才会改画布。</p>
     <div className="agent-actions"><button className="agent-button" type="button" autoFocus onClick={onCancel}>取消</button>
-      <button className="agent-button agent-primary" type="button" onClick={onSend}>确认发送至 DeepSeek</button></div>
+      <button className="agent-button agent-primary" type="button" onClick={onSend}>确认发送</button></div>
   </dialog>
 }
 

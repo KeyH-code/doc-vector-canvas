@@ -63,9 +63,8 @@ test('右键就地输入打开小框，取消不唤起主对话或生成标记',
   await dialog(page).getByRole('textbox').press('Escape')
   await expect(dialog(page)).toBeHidden()
   await button(page, 'Agent').click()
-  if (process.env.AGENT_REAL_DEEPSEEK_TEST !== '1') {
-    await expect(agent(page).getByRole('checkbox', { name: /DeepSeek 在线试验/ })).toHaveCount(0)
-  }
+  await expect(button(page, 'API 配置')).toBeVisible()
+  await expect(button(page, 'API 配置')).toHaveAttribute('data-online', 'false')
   await expect(agent(page).getByRole('button', { name: '发送', exact: true })).toBeDisabled()
   await agent(page).getByRole('textbox').fill('这个流程怎么读？')
   await agent(page).getByRole('button', { name: '发送', exact: true }).click()
