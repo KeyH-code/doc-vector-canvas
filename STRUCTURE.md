@@ -8,6 +8,7 @@
 | `src/document/`、`src/export/` | 文档读取、底稿渲染和文件导出。模块用格式与职责命名。 | `pdfImport.ts`、`pptxDocument.ts` |
 | `src/editor/`、`src/ui/` | 画布视图、事件、React 面板和操作入口。组件用 PascalCase，编辑逻辑用 camelCase。 | `FabricSurface.ts`、`AgentPanel.tsx` |
 | `src/agent/`、`server/agent/` | Agent 会话、请求和提案、离线处理、在线 API 本机桥接。模块按行为命名。 | `flowDiagram.ts`、`deepSeekDev.ts` |
+| `doc/development.md` | 维护架构、数据边界与构建测试入口，供开发和评审复现。 | `development.md` |
 | `doc/research/` | 技术调研、备选方案、结果和待验证问题。文件用主题命名。 | `personal-mode-research.md` |
 | `doc/plans/` | 按功能维护需求、计划、验收清单与实际结果。历史计划在需要区分时保留日期。 | `agent-mode/plan.md`、`agent-mode/results.md` |
 | `doc/design/` | 独立设计预览与审核记录。预览目录按功能和阶段命名。 | `agent-mode/follow-up-preview/index.html`、`review.md` |

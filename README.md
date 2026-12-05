@@ -1,62 +1,72 @@
 # 文档矢量画布
 
-在空白画布或 PDF、PPTX 原页上绘图、批注和制作示意图。底稿锁定，新增的形状、文字和连线可以继续编辑。文档在浏览器本地处理。
+> 在 PDF 或 PPTX 上批注，把原文整理成可继续编辑的流程图。
 
-## 可用功能
+面向协同码力实践挑战原创赛道第 2 题「轻量级矢量绘图 / 示意图工具」。可以从空白画布手工绘图，也可以导入文档，在保留原页的同时添加文字、形状和绑定箭头。[赛事通知](https://shikong.sdu.edu.cn/info/1100/6755.htm)
 
-| 能力 | 操作 |
+[快速启动](#快速启动) · [演示操作](#演示操作) · [开发文档](doc/development.md) · [验证记录](doc/plans/agent-mode/results.md) · [AI 使用声明](#ai-使用声明)
+
+## 主要功能
+
+| 能力 | 可以做到 |
 | --- | --- |
-| **空白画布** | 绘制形状、直线、折线、曲线、箭头和笔迹，插入文字及本地 PNG/JPG。支持对象定位、变换、复制粘贴和撤销重做。 |
-| **显式连接** | 开启端点吸附后，可把连线绑定到图形、文字、图片边框或另一条线。移动宿主时端点随动。 |
-| **文档画布** | 导入 PDF/PPTX，保留原页顺序和尺寸。左栏可进入各页和定位图元，右键页面行可切换底稿显隐。 |
-| **保存与导出** | 保存为可编辑 JSON 项目，应用加载后可断网重开。选中图元可导出 SVG，文档项目可导出整份、当前页或指定页码。 |
-| **画布 Agent** | 引用文档文字、回到原文位置、复用已发送图元、在指定区域生成可编辑流程图、修改选中图元样式。生成和改图都先预览，保留后可撤销。 |
+| 基础绘图与编辑 | 画矩形、椭圆、直线、折线、曲线、箭头和自由笔迹，插入文字及 PNG/JPG。支持字体、字号、颜色和线型设置，以及选择、缩放、旋转、复制粘贴和撤销重做。 |
+| 端点吸附 | 将箭头或连线的端点绑定到形状、文字、图片外框或另一条线。拖动被绑定的对象，端点会随之移动。 |
+| PDF/PPTX 文档画布 | 保留原页次序与尺寸，在锁定底稿上分层编辑。支持页缩略图、对象定位、底稿显隐和逐页编辑。 |
+| 画布 Agent | 引用原文并回看来源，读取已选图元的显式连接，生成可编辑流程图，按指令修改选中图元的样式。生成和改图先预览，保留后可整批撤销。 |
+| 保存与导出 | 保存和重开可编辑 JSON 项目，导出选中图元为 SVG。文档项目可按原格式导出整份、当前页或指定页码。 |
 
-PDF 导出保留原有文本层，新增编辑层作为透明图像叠加。PPTX 底稿为静态图像，符合条件的新增文字、基本形状和直线在 PowerPoint 中可继续编辑。跨边或复杂图元可能转为局部图片。请保留 JSON 项目以便继续编辑。
+## 快速启动
 
-## 运行
-
-需要 Node.js 22.12 起的 22.x、24.x，或 26 及以上版本。
+需要 Node.js 22.12 起的 22.x、24.x 或 26 及以上版本。在仓库根目录运行：
 
 ~~~bash
 npm ci
 npm run dev
 ~~~
 
-打开终端显示的地址，通常是 http://127.0.0.1:5173/。使用「打开项目」导入 PDF、PPTX 或 JSON。Windows PowerShell 可用 `npm.cmd` 执行同一组命令。执行 `npm run build` 生成 `dist/`，使用 `npx vite preview --host 127.0.0.1` 可在本机预览构建结果。
+浏览器打开终端显示的地址，默认是 [http://127.0.0.1:5173/](http://127.0.0.1:5173/)。Windows PowerShell 下可使用 `npm.cmd`。基础绘图、文档导入和本地 Agent 均可直接使用，无需 API Key。
 
-## 使用 Agent
+## 演示操作
 
-1. 打开 Agent，在 PDF 上点「框选 PDF 原文」，拖动框住完整文字项。PPTX 选「引用本页文字」。已发送消息中的原文标记可跳回来源。扫描页和无法定位的文本暂不能用 PDF 圈选读取。
-2. 要画流程图，引用文字后输入「生成流程图」等指令，应用会在当前页给出画布预览。需要精确摆放时，可以先点「框选流程图放置区域」。本地可从一个编号列表、项目符号列表或箭头分隔的 2–8 个步骤生成，也可把明确步骤填在指令框。先看结果，再点「保留」。节点、文字和绑定箭头是画布图元。
-3. 要改样式，在画布选中形状、线或箭头，在 Agent 输入颜色、线宽、线型或填充要求后发送。应用会自动使用当前选区。填充适用于形状。样式未确认时可以继续保存或导出已有内容。
-4. 旧对话中已经作为右键交互标记发送的图元，可从「本次对话的图元」勾选、定位和只读查询。发送时读取当前样式，可回看来源轮次。询问「这条箭头从哪里指向哪里？」可查看实际端点绑定和方向。对话在当前会话中保存。
+### 从空白画布绘图
 
-### 在线 API 配置
+1. 画一个矩形和一个椭圆，添加中文标签，调整字号或颜色。
+2. 开启端点吸附，用箭头连接两个形状。拖动一个形状，观察箭头随动，再撤销一次。
+3. 点「保存项目」下载 JSON，使用「打开项目」重开。选择几个图元，点「导出选中 SVG」。
 
-在 Agent 顶部点「API 配置」，填写 Base URL、API Key 和 Model，点「保存并启用在线模式」。应用调用兼容 Chat Completions 的流式接口。以 DeepSeek 为例，Base URL 填 `https://api.deepseek.com`，Model 可填 `deepseek-flash`。填服务商提供的基础地址即可，应用会拼接 `/chat/completions`。本机免鉴权服务可留空 API Key。
+### 从原文生成可编辑流程图
 
-本地运行 `npm run dev` 或 `npx vite preview --host 127.0.0.1` 时均可使用页面配置。远程服务使用 HTTPS，本机服务也可使用 HTTP。API 地址、模型及密钥保存在同一浏览器的当前站点，下次打开时自动沿用并默认在线。未配置 API 时可先用本地模式。API 配置中可切回本地或清除配置。
+1. 点「打开项目」导入 PDF 或 PPTX。可以下载仓库的 [PPTX 测试文档](tests/fixtures/documents/standard.pptx?raw=true)复验导入，也可以使用自己的文档。
+2. 打开 Agent。PPTX 点「引用本页文字」，PDF 点「框选 PDF 原文」并框住完整文字。发送「生成流程图」后，画布会在当前页显示预览。要指定位置，可以先点「框选流程图放置区域」。
+3. 在本地模式下，可以在指令框明确填写步骤，例如第二行输入「读取文档 → 绘制图元 → 导出文件」。在线模式也可以根据所选原文提取流程。点击「保留」后，矩形、文字和绑定箭头都能单独编辑。
+4. 选中一条箭头，问「这条箭头从哪里指向哪里？」，或输入「把这条箭头改成橙色虚线，线宽 4」。保留建议后，保存项目并导出当前页 PDF 或 PPTX。
 
-按 Enter 或点击「发送」会调用已配置的在线服务，Shift+Enter 可换行。请求包含本轮指令、选中文字或必要图元样式。图元请求还会带上选区直接关联的显式端点绑定、端点位置，以及相关图元的临时别名和短标签。直接绑定到文字时可带上该文字的短摘录。项目 ID、截图、历史问答和其它页面留在本机。API Key 通过鉴权头发送到所选服务，模型建议仍须点「保留」。
+已发送消息中的引用可跳回来源。「本次对话的图元」可重新引用会话中已作为交互标记发送的对象，按它们当前的样式与连接回答。
 
-已有 `DEEPSEEK_API_KEY` 的终端也可以运行 `npm run dev:deepseek`。在页面采用 DeepSeek 默认地址时，Key 留空可沿用终端配置。
+### 在线 API
 
-## 技术栈与第三方资源
+在 Agent 顶部点「API 配置」，填写 Base URL、API Key 和 Model，再保存并启用。服务须支持 Chat Completions 流式接口。以 DeepSeek 为例，Base URL 可填 `https://api.deepseek.com`，Model 可填 `deepseek-flash`。应用会补上 `/chat/completions`，本机免鉴权服务可留空 Key。[DeepSeek API 文档](https://api-docs.deepseek.com/)
 
-客户端使用 TypeScript、React、Fabric.js 和 Vite，测试使用 Vitest 与 Playwright。依赖版本由锁文件固定。
+配置保存在同一浏览器站点，重新打开后默认在线。可以从配置弹窗切回本地或清除配置。按 Enter 或点击「发送」会调用配置的服务，Shift+Enter 换行。在线模式只提交本轮所选上下文，修改仍由用户检查画布预览后保留。[数据范围与配置细节](doc/development.md#本地与在线模式)
+
+## 技术栈与验证
+
+前端采用 TypeScript、React、Fabric.js 和 Vite，使用 Vitest 和 Playwright 验证。开发文档说明了底稿与图元的分层、端点绑定、Agent 提案校验、构建方式和测试命令。[开发文档](doc/development.md) · [仓库结构](STRUCTURE.md)
+
+最新流程图改动通过类型检查、生产构建、193 项单测和 11 项相关浏览器用例。在线链路测试使用本机模拟供应商，核对请求内容、结构化回复、画布预览和保留动作。[验证记录](doc/plans/agent-mode/results.md#流程图指令直接预览)
+
+### 第三方资源
 
 | 资源 | 用途与许可 |
 | --- | --- |
-| [React](https://github.com/react/react) · [Fabric.js](https://github.com/fabricjs/fabric.js) | 界面和画布，MIT |
-| [PDF.js](https://github.com/mozilla/pdf.js) · [pdf-lib](https://github.com/Hopding/pdf-lib) | 读写 PDF，分别为 Apache-2.0、MIT |
-| [web-ppt](https://github.com/unStone/web-ppt) · [PptxGenJS](https://github.com/gitbrent/PptxGenJS) | 渲染和生成 PPTX，MIT |
+| [React](https://github.com/react/react) · [Fabric.js](https://github.com/fabricjs/fabric.js) | 界面与画布，MIT |
+| [PDF.js](https://github.com/mozilla/pdf.js) · [pdf-lib](https://github.com/Hopding/pdf-lib) | PDF 读取与写出，分别为 Apache-2.0、MIT |
+| [web-ppt](https://github.com/unStone/web-ppt) · [PptxGenJS](https://github.com/gitbrent/PptxGenJS) | PPTX 渲染与生成，MIT |
 | [fflate](https://github.com/101arrowz/fflate) · [JSZip](https://github.com/Stuk/jszip) | 文档包读写，分别为 MIT、MIT 或 GPL-3.0-or-later |
 
-文档资源随构建输出许可文件至 `dist/licenses/`，含 PDF.js 附带字库、字符映射和解码组件的许可。在线模式调用 [DeepSeek API](https://api-docs.deepseek.com/)，需要用户自己的凭据。
+依赖版本由 [锁文件](package-lock.json)固定。文档组件的许可随构建输出至 `dist/licenses/`，含 PDF.js 字库、字符映射和解码组件的许可。[仓库测试材料来源](tests/fixtures/documents/README.md)
 
-## AI 使用与分工
+## AI 使用声明
 
-本次 Agent 扩展使用 Codex 整理方案、实现、排查问题和编写测试。参赛者确定交付目标与功能范围，授权分阶段提交，并将在试用后诊断和迭代。应用内的 DeepSeek 是可选的产品功能。
-
-验证记录见 [Agent Mode](doc/plans/agent-mode/results.md) 和 [Personal Mode](doc/plans/personal-mode/validation.md)。项目面向原创赛道第 2 题，见[比赛规则](competition_rules.md)。
+参赛者确定选题、功能范围和交互方式，并亲自试用在线 Agent。Codex 辅助整理开发计划、实现画布交互和 Agent 接入、排查问题、编写测试及整理文档。一次具体迭代中，参赛者在 PPTX 上试用时发现「进行流程图编写」只返回文字和 JSON。Codex 协助修复生成入口和回复解析，再通过浏览器回归确认流程图进入实际画布。[需求与开发计划](doc/plans/agent-mode/plan.md) · [对应验证记录](doc/plans/agent-mode/results.md#流程图指令直接预览)
