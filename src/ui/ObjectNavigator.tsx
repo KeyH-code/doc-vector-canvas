@@ -1,30 +1,25 @@
 import { useState } from 'react'
-import { isConnector } from '../core/connections'
+import { objectKind, objectLabels, type ObjectKind } from '../core/objectNames'
+export { objectKind, type ObjectKind } from '../core/objectNames'
 import type { CanvasObject } from '../core/scene'
 import { Icon } from './Icon'
 
 export const objectKinds = {
-  rectangle: { label: '矩形', icon: 'rect' },
-  ellipse: { label: '椭圆', icon: 'ellipse' },
-  square: { label: '正方形', icon: 'square' },
-  diamond: { label: '菱形', icon: 'diamond' },
-  star: { label: '五角星', icon: 'star' },
-  line: { label: '直线', icon: 'line' },
-  arrow: { label: '箭头', icon: 'arrow' },
-  polyline: { label: '折线', icon: 'line' },
-  polylineArrow: { label: '折线箭头', icon: 'arrow' },
-  curve: { label: '曲线', icon: 'line' },
-  curveArrow: { label: '曲线箭头', icon: 'arrow' },
-  stroke: { label: '笔迹', icon: 'pen' },
-  text: { label: '文字', icon: 'text' },
-  image: { label: '图片', icon: 'image' },
+  rectangle: { label: objectLabels.rectangle, icon: 'rect' },
+  ellipse: { label: objectLabels.ellipse, icon: 'ellipse' },
+  square: { label: objectLabels.square, icon: 'square' },
+  diamond: { label: objectLabels.diamond, icon: 'diamond' },
+  star: { label: objectLabels.star, icon: 'star' },
+  line: { label: objectLabels.line, icon: 'line' },
+  arrow: { label: objectLabels.arrow, icon: 'arrow' },
+  polyline: { label: objectLabels.polyline, icon: 'line' },
+  polylineArrow: { label: objectLabels.polylineArrow, icon: 'arrow' },
+  curve: { label: objectLabels.curve, icon: 'line' },
+  curveArrow: { label: objectLabels.curveArrow, icon: 'arrow' },
+  stroke: { label: objectLabels.stroke, icon: 'pen' },
+  text: { label: objectLabels.text, icon: 'text' },
+  image: { label: objectLabels.image, icon: 'image' },
 } as const
-
-export type ObjectKind = keyof typeof objectKinds
-export function objectKind(object: CanvasObject): ObjectKind {
-  if (!isConnector(object) || !object.path) return object.type
-  return object.type === 'line' ? object.path.kind : object.path.kind === 'polyline' ? 'polylineArrow' : 'curveArrow'
-}
 
 export function ObjectNavigator({ objects, selected, editing, onSelect, onLocate, onAgentContext, embedded = false }: {
   objects: readonly CanvasObject[]; selected: ReadonlySet<string>; editing: boolean

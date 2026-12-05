@@ -22,6 +22,7 @@
 | --- | --- | --- |
 | 对话复用 | 同页可跨轮次勾选并读取当前样式，旧消息与回看保持只读。 | agent-selection-flow.spec.ts |
 | 原文引用 | PDF 中普通、旋转和 UserUnit 页面按位置读取完整文字项。PPTX 用页级正文。来源回看可定位。 | agent-workflow.spec.ts |
+| 连接理解 | 选中箭头或连接节点时可解释显式绑定和方向。相关对象只读，未绑定的相交图元不进入连接关系。 | agentSelectionContext.test.ts、agentDeepSeek.test.ts、agent-workflow.spec.ts |
 | 流程图 | 从明确步骤生成可编辑节点、文字和实际绑定的箭头，预览隔离，保留和撤销为一批。拒绝非法关系或区域不够的建议。 | agentFlowDiagram.test.ts、agent-workflow.spec.ts |
 | 局部样式 | 明确选择目标后支持样式组合与只读澄清，越权建议整批拒绝。 | agentStyleInstruction.test.ts、agent-workflow.spec.ts |
 | 实际交付件 | PDF 原文引用到生成、修改、保存重开和正式导出；PPTX 导出后可解析实际文字与原生形状。 | agent-workflow.spec.ts |

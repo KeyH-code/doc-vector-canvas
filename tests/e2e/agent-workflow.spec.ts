@@ -130,6 +130,10 @@ test('离线全流程：引用原文、生成图元、局部改图、撤销、�
 
   await button(page, '选中箭头 1').click()
   await expect(panel(page).getByText('已选 1 个图元，发送时一并带入')).toBeVisible()
+  await panel(page).getByRole('textbox').fill('这条箭头从哪里指向哪里？')
+  await panel(page).getByRole('textbox').press('Enter')
+  await expect(panel(page).getByText(/箭头 1：矩形 1 → 矩形 2/)).toBeVisible()
+  await expect(button(page, '保留')).toBeHidden()
   await panel(page).getByRole('textbox').fill('改成橙色虚线，线宽 4')
   await button(page, '发送').click()
   await expect(panel(page).getByText(/#ea580c.*虚线.*线宽 4/)).toBeVisible()
@@ -231,10 +235,17 @@ test('页面配置 API，回车与发送按钮直接使用配置的模型和本�
     await expect(panel(page).getByText('已收到问题。')).toBeVisible()
     expect(outgoing).toHaveLength(2)
     const selection = (outgoing[1].body.messages as { role: string; content: string }[])[1]
-    expect(JSON.parse(selection.content)).toEqual({
+    const payload = JSON.parse(selection.content)
+    expect(payload).toMatchObject({
       instruction: '把这个箭头改成橙色', interactions: [], mode: 'style',
       objects: [{ ref: 'o1', type: 'arrow', style: { stroke: '#5371a6', strokeWidth: 2, strokeStyle: 'solid' } }],
+      connections: {
+        objects: [{ ref: 'o1', label: '箭头 1' }, { ref: 'r1', label: '矩形 1' }, { ref: 'r2', label: '矩形 2' }],
+        links: [{ ref: 'o1', start: { binding: { ref: 'r1', kind: 'edge' } }, end: { binding: { ref: 'r2', kind: 'edge' } } }],
+        truncated: false,
+      },
     })
+    expect(payload.sourceText).toBeUndefined()
 
     await button(page, 'API 配置').click()
     await config.getByRole('button', { name: '切回本地' }).click()

@@ -1,3 +1,4 @@
+import { describeAgentConnections } from './connectionContext'
 import { styleFromInstruction } from './styleInstruction'
 import { flowFromText } from './flowDiagram'
 import type { AgentStreamEvent } from './replyStream'
@@ -19,6 +20,14 @@ function pause(signal?: AbortSignal) {
 /** An offline, deterministic adapter. It receives only the model-facing payload. */
 export async function* streamLocalAgent(request: AgentModelRequest, signal?: AbortSignal): AsyncGenerator<AgentStreamEvent> {
   if (signal?.aborted) return
+  const question = request.instruction || request.interactions.map(mark => mark.text).join(' ')
+  const asksAboutConnections = /连接|吸附|端点|起点|终点|指向|流向|接到|连到|连着|相连|关系|流程|怎么读/.test(question) &&
+    !/改成|改为|改下|设置|设为|调成|调为|加粗|变细/.test(question)
+  if (request.objects.length && !demoStyleTargets(request).length && asksAboutConnections) {
+    yield { kind: 'text-delta', text: request.connections ? describeAgentConnections(request.connections) : '当前选区没有记录到显式端点绑定。' }
+    if (!signal?.aborted) yield { kind: 'complete' }
+    return
+  }
   if (request.mode === 'style') {
     const result = styleFromInstruction(request)
     const updates = result?.updates

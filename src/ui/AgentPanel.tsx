@@ -6,7 +6,7 @@ import type { AgentDraft } from '../agent/interaction'
 import type { CanvasObject } from '../core/scene'
 import type { EditorAgent } from '../editor/useEditor'
 import { Icon } from './Icon'
-import { objectKind, objectKinds } from './ObjectNavigator'
+import { objectNames } from '../core/objectNames'
 
 type Mark = NonNullable<EditorAgent['quick']>
 type Label = (scope: Mark) => string
@@ -35,15 +35,6 @@ function explainError(code: string) {
     case 'no-changes': return '没有需要应用的变化。'
     default: return '没有应用任何改动。请检查交互范围或重试。'
   }
-}
-
-function objectNames(objects: readonly CanvasObject[]) {
-  const counts = new Map<string, number>()
-  return new Map(objects.map(object => {
-    const kind = objectKind(object), count = (counts.get(kind) ?? 0) + 1
-    counts.set(kind, count)
-    return [object.id, `${objectKinds[kind].label} ${count}`]
-  }))
 }
 
 type ApiState = { config?: AgentApiConfig; online: boolean }

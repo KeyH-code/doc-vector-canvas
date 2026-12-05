@@ -72,7 +72,7 @@ test('右键就地输入打开小框，取消不唤起主对话或生成标记',
   await expect(input).toHaveValue('这个流程怎么读？\n')
   await expect(agent(page).getByTestId('agent-reply')).toHaveCount(0)
   await input.press('Enter')
-  await expect(agent(page).getByText(/当前图元样式/)).toBeVisible()
+  await expect(agent(page).getByText(/当前选区没有记录到显式端点绑定/)).toBeVisible()
   await expect(button(page, '保留')).toBeHidden()
 })
 

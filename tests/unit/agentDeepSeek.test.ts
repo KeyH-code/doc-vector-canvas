@@ -38,6 +38,19 @@ describe('DeepSeek 在线试验 · 数据边界与流适配', () => {
     expect(parseDeepSeekRequest({ ...payload, interactions: [{ ...payload.interactions[0], id: 'real-id' }] })).toBeUndefined()
   })
 
+  it('只接收绑定到本轮选区的连接，并拒绝泄露内部 ID 或修改邻接图元', async () => {
+    const connections = context.request.connections!
+    const link = connections.links[0], binding = link.start.binding!
+    const invalidBinding = { ...link.start, binding: { ...binding, targetId: 'raw-id' } }
+    expect(parseDeepSeekRequest({ ...context.request, connections: { ...connections,
+      links: [{ ...link, start: invalidBinding }, ...connections.links.slice(1)],
+    } })).toBeUndefined()
+    const relatedEdit = JSON.stringify({ kind: 'style', updates: [change('r1')] })
+    const raw = event('建议' + marker + relatedEdit) + event(null, 'stop') + 'data: [DONE]\n\n'
+    await expect(consumeAgentStream(context, deepSeekEvents(source(raw)), () => undefined))
+      .resolves.toEqual({ ok: false, code: 'out-of-scope' })
+  })
+
   it('接收已选择的原文或图元范围，拒绝混用与内部字段', () => {
     const input = { instruction: '请解释', interactions: [], objects: [], sourceText: '选中的原文' }
     expect(parseDeepSeekRequest(input)).toEqual(input)

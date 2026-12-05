@@ -8,11 +8,12 @@ const mark = (objectIds: readonly string[], text = '改成蓝色虚线'): AgentI
 const selection = [mark(['incoming', 'main']), mark(['crossing'], '第三条表示什么？')]
 
 describe('A1 · 模型上下文', () => {
-  it('多个交互只投影文字、临时别名及当前页对应图元样式，问题对象不可写', () => {
+  it('投影当前页选区、样式与显式端点绑定，问题对象和相关对象均不可写', () => {
     const result = buildAgentContext(graphFixture(), page, selection, '')
     expect(result.ok).toBe(true)
     if (!result.ok) throw new Error(result.code)
-    expect(JSON.parse(JSON.stringify(result.context.request))).toEqual({ instruction: '', interactions: [
+    const { connections, ...request } = result.context.request
+    expect(JSON.parse(JSON.stringify(request))).toEqual({ instruction: '', interactions: [
       { text: '改成蓝色虚线', refs: ['o1', 'o2'] }, { text: '第三条表示什么？', refs: ['o3'] },
     ], objects: [
       { ref: 'o1', type: 'arrow', style: { stroke: '#243f70', strokeWidth: 3, strokeStyle: 'solid' } },
@@ -20,6 +21,26 @@ describe('A1 · 模型上下文', () => {
       { ref: 'o3', type: 'line', style: { stroke: '#998877', strokeWidth: 1, strokeStyle: 'solid' } },
     ] })
     expect(result.context.writableRefs).toEqual(['o1', 'o2'])
+    expect(connections?.links.map(link => [link.ref, link.start.binding?.ref, link.end.binding?.ref])).toEqual([
+      ['o1', 'r1', 'r2'], ['o2', 'r2', 'r3'], ['r4', 'o2', undefined],
+    ])
+    expect(connections?.links[0]).toEqual({
+      ref: 'o1',
+      start: { x: 100, y: 61, binding: { ref: 'r1', kind: 'edge', edge: 2, t: .5 } },
+      end: { x: 100, y: 124, binding: { ref: 'r2', kind: 'edge', edge: 0, t: .5 } },
+    })
+    expect(connections?.links[2].end.binding).toBeNull()
+    expect(connections?.objects.find(node => node.ref === 'o2')?.label).toBe('折线箭头 1')
+    expect(JSON.stringify(connections)).not.toMatch(/"targetId"|incoming|crossing|draft|p2/)
+  })
+
+  it('从选中矩形读取直接连线，视觉相交和间接分支不会入包', () => {
+    const result = buildAgentContext(graphFixture(), page, [], '这个矩形连接了哪些图元？', { styleIds: ['process'] })
+    if (!result.ok) throw new Error(result.code)
+    const graph = result.context.request.connections!
+    expect(graph.links.map(link => link.ref)).toEqual(['r1', 'r3'])
+    expect(graph.objects.map(object => object.label)).toEqual(['箭头 1', '矩形 1', '矩形 2', '折线箭头 1', '矩形 3'])
+    expect(result.context.writableRefs).toEqual(['o1'])
   })
 
   it('同一图元重复交互复用别名，但保留各自指令与顺序', () => {

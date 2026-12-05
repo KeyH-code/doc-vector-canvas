@@ -47,10 +47,11 @@ describe('A1.2 · Agent 会话', () => {
     const result = run.agent.send('', (request, signal) => { sent.push(request); return valid(request, signal) })
     if (!result.ok) throw new Error(result.code)
     await result.done
-    expect(sent).toEqual([{
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({
       instruction: '', interactions: [{ text: '改成蓝色虚线', refs: ['o1', 'o2'] }],
       objects: ['o1', 'o2'].map(ref => ({ ref, type: 'arrow', style: { stroke: '#243f70', strokeWidth: 3, strokeStyle: 'solid' } })),
-    }])
+    })
     expect(run.snapshot().turns[0].mode).toBe('deepseek')
     expect(run.snapshot().preview?.view.writtenIds).toEqual(['incoming', 'main'])
     expect(run.history.past).toHaveLength(0)

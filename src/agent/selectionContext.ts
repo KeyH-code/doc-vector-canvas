@@ -1,5 +1,6 @@
 import type { WorldBounds } from '../editor/viewport'
 import type { CanvasObject, CanvasScene, StrokeStyle } from '../core/scene'
+import { projectAgentConnections, type AgentConnections } from './connectionContext'
 import { locateScene, type SceneAddress } from '../core/sceneGraph'
 
 const maxInteractions = 4
@@ -17,6 +18,7 @@ export type AgentModelRequest = Readonly<{
   instruction: string
   interactions: readonly Readonly<{ text: string; refs: readonly string[] }>[]
   objects: readonly ModelObject[]
+  connections?: AgentConnections
   historySelection?: readonly string[]
   sourceText?: string
   mode?: 'diagram' | 'style'
@@ -79,9 +81,11 @@ export function buildAgentContext(project: CanvasScene, address: SceneAddress, m
     interactions.push({ text: mark.text.trim(), refs })
   }
   const local = [...targets.values()]
+  const connections = projectAgentConnections(located.scene.objects, new Map(local.map(({ id, ref }) => [id, ref])))
   const request: AgentModelRequest = { instruction: instruction.trim(), interactions: chosenIds.length ? [] : interactions,
     ...(historyIds.length ? { historySelection: interactions[0].refs } : {}),
     ...(sourceText ? { sourceText } : {}),
+    ...(connections ? { connections } : {}),
     ...(sourceText && placement ? { mode: 'diagram' as const } : {}),
     ...(styleIds.length ? { mode: 'style' as const } : {}),
     objects: local.map(({ ref, type, style }) => ({ ref, type, style: { ...style } })) }
