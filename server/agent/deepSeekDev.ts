@@ -73,7 +73,7 @@ export function agentApiBridge(): Plugin {
           response.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store, no-transform',
             'X-Content-Type-Options': 'nosniff' })
           response.flushHeaders()
-          for await (const event of deepSeekEvents(upstream.body, signal)) {
+          for await (const event of deepSeekEvents(upstream.body, signal, payload.context.mode)) {
             if (response.destroyed) return
             response.write(JSON.stringify(event) + '\n')
           }

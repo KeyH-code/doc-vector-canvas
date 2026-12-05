@@ -515,6 +515,15 @@ export class FabricSurface {
         applySceneObject(projected, isConnector(data) ? resolver.display(data) : data)
         additions.push(projected)
       }
+      const region = preview.placement
+      if (additions.length && region && this.viewport) {
+        const start = worldToView(this.viewport, this.size, { x: region.left, y: region.top })
+        const end = worldToView(this.viewport, this.size, { x: region.left + region.width, y: region.top + region.height })
+        if (start.x < 0 || start.y < 0 || end.x > this.size.width || end.y > this.size.height) {
+          const fitted = fitViewport(this.size, region)
+          if (fitted) { this.showViewport(fitted); return }
+        }
+      }
     }
     this.canvas.requestRenderAll()
   }

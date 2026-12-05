@@ -71,6 +71,19 @@ describe('DeepSeek 在线试验 · 数据边界与流适配', () => {
     expect(result).toMatchObject({ ok: true, text: '第一段第二段', edit: { commands: [{ id: 'incoming' }, { id: 'main' }] } })
   })
 
+  it('画图模式恢复没有分隔标记的流程结构，说明正文保持可读', async () => {
+    const plan = { kind: 'flow', nodes: ['输入', '输出', '旁注'], edges: [[0, 1]] }
+    const raw = event('根据原文整理。\n\n提案结构：\n') + event(JSON.stringify(plan)) +
+      event('\n\n说明：旁注保持独立。') + event(null, 'stop') + 'data: [DONE]\n\n'
+    const events: unknown[] = []
+    for await (const entry of deepSeekEvents(source(raw), undefined, 'diagram')) events.push(entry)
+    expect(events).toEqual([{ kind: 'text-delta', text: '根据原文整理。\n\n说明：旁注保持独立。' },
+      { kind: 'complete', proposal: plan }])
+    let ordinary: unknown
+    for await (const entry of deepSeekEvents(source(raw))) ordinary = entry
+    expect(ordinary).toEqual({ kind: 'complete' })
+  })
+
   it('在线建议仍不能改只读标记，前面的合法修改也丢弃', async () => {
     const raw = event('预览' + marker + JSON.stringify({ kind: 'style', updates: [change('o1'), change('o3')] })) +
       event(null, 'stop') + 'data: [DONE]\n\n'

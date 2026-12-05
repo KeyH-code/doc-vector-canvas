@@ -10,6 +10,17 @@ type Flow = Readonly<{ kind: 'flow'; nodes: readonly string[]; edges: readonly N
 const maxNodes = 8
 const maxLabelLength = 52
 
+export function requestsFlowDiagram(instruction: string) {
+  const text = instruction.trim()
+  return /流程(?:示意|结构)?图/.test(text) && /画|生成|绘制|编写|制作|构建|做|转(?:为|成)|整理成/.test(text) &&
+    !/(?:不要|不用|无需|别)[^，。！？;；]{0,12}(?:画|生成|绘制|制作|编写)|怎么(?:画|编写|制作)|如何(?:画|绘制|生成|编写)/.test(text)
+}
+
+export function defaultFlowPlacement(page: { width: number; height: number }): WorldBounds {
+  const inset = Math.min(28, Math.min(page.width, page.height) * .05)
+  return { left: inset, top: inset, width: page.width - inset * 2, height: page.height - inset * 2 }
+}
+
 export function flowFromText(text: string): Flow | undefined {
   const lines = text.trim().split(/\r?\n/).filter(line => line.trim())
   const numbered = /^\s*(?:(?:\d{1,2}|[一二三四五六七八])[.、:：)）]|第[一二三四五六七八1-8]步[:：]?|[-*•])\s*/
@@ -53,7 +64,7 @@ function layersOf(count: number, edges: readonly NodeEdge[]) {
   const parents = Array.from({ length: count }, () => 0), ranks = Array.from({ length: count }, () => 0)
   for (const [, to] of edges) parents[to]++
   const queue = parents.flatMap((size, index) => size === 0 ? [index] : [])
-  if (queue.length !== 1) return
+  if (!queue.length) return
   for (let i = 0; i < queue.length; i++) {
     const from = queue[i]
     for (const [start, to] of edges) {

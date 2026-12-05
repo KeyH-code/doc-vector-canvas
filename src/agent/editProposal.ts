@@ -1,3 +1,4 @@
+import type { WorldBounds } from '../editor/viewport'
 import type { SceneHistory } from '../core/history'
 import { createLocalEditGrant, submitLocalEdit } from '../core/localSceneAccess'
 import type { CanvasScene } from '../core/scene'
@@ -10,6 +11,7 @@ export type AgentPreview = Readonly<{
   after: CanvasScene
   writtenIds: readonly string[]
   createdIds?: readonly string[]
+  placement?: WorldBounds
   derivedConnectorIds: readonly string[]
 }>
 
@@ -32,7 +34,7 @@ export function createAgentEditScope(history: SceneHistory, context: AgentContex
     if (candidate.history === history) return { ok: false, code: 'no-changes' }
     const after = locateScene(candidate.history.scene, batch)!.scene
     const createdIds = batch.commands.flatMap(command => command.type === 'create' ? [command.object.id] : [])
-    return { ok: true, view: { before, after, ...(createdIds.length ? { createdIds } : {}), writtenIds: candidate.writtenIds, derivedConnectorIds: candidate.derivedConnectorIds },
+    return { ok: true, view: { before, after, ...(createdIds.length ? { createdIds, placement: context.placement } : {}), writtenIds: candidate.writtenIds, derivedConnectorIds: candidate.derivedConnectorIds },
       keep: current => submitLocalEdit(current, grant, batch) }
   } }
 }

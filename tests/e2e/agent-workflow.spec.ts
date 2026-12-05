@@ -110,8 +110,8 @@ test('离线全流程：引用原文、生成图元、局部改图、撤销、�
   await button(page, 'Agent').click()
   await drawRegion(page, '框选 PDF 原文', 200, 300, 20, 75, 195, 115)
   await expect(button(page, '第 1 页 · In -> Process -> Out')).toBeVisible()
-  await drawRegion(page, '框选流程图放置区域', 200, 300, 5, 120, 195, 291)
-  await button(page, '生成流程图').click()
+  await panel(page).getByRole('textbox').fill('进行流程图编写')
+  await panel(page).getByRole('textbox').press('Enter')
   await expect(panel(page).getByText('新增 8 个可编辑图元')).toBeVisible()
   await expect(button(page, '选中箭头 1')).toHaveCount(0)
   expect(await save(page)).toBe(original)
@@ -175,8 +175,9 @@ test('页面配置 API，回车与发送按钮直接使用配置的模型和本�
       body: JSON.parse(Buffer.concat(chunks).toString('utf8')) })
     const event = (delta: object, finish_reason: string | null = null) =>
       'data: ' + JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] }) + '\n\n'
-    const proposal = JSON.stringify({ kind: 'flow', nodes: ['Source', 'Result'], edges: [[0, 1]] })
-    const content = outgoing.length === 1 ? '已按指定原文整理。\n@@CANVAS_PROPOSAL@@\n' + proposal : '已收到问题。'
+    const proposal = JSON.stringify({ kind: 'flow', nodes: ['源程序字符流', '词法分析器', '词素序列', '词法单元输出', '符号表'],
+      edges: [[0, 1], [1, 2], [2, 3]] })
+    const content = outgoing.length === 1 ? '根据原文，流程如下。\n\n提案结构：\n' + proposal + '\n\n说明：保留符号表为独立节点。' : '已收到问题。'
     response.writeHead(200, { 'Content-Type': 'text/event-stream' })
     response.end(event({ content }) +
       event({}, 'stop') + 'data: [DONE]\n\n')
@@ -209,14 +210,14 @@ test('页面配置 API，回车与发送按钮直接使用配置的模型和本�
     await expect(button(page, 'API 配置')).toHaveAttribute('data-online', 'true')
     await drawRegion(page, '框选 PDF 原文', 200, 300, 20, 75, 195, 115)
     await expect(button(page, '第 1 页 · FIRST BASE TEXT')).toBeVisible()
-    await drawRegion(page, '框选流程图放置区域', 200, 300, 5, 120, 195, 291)
     const input = panel(page).getByRole('textbox')
-    await input.fill('整理流程')
+    await input.fill('进行流程图编写')
     expect(outgoing).toEqual([])
     await input.press('Enter')
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    const expectedContext = { instruction: '整理流程', interactions: [], objects: [], sourceText: 'FIRST BASE TEXT', mode: 'diagram' }
-    await expect(panel(page).getByText('新增 5 个可编辑图元')).toBeVisible()
+    const expectedContext = { instruction: '进行流程图编写', interactions: [], objects: [], sourceText: 'FIRST BASE TEXT', mode: 'diagram' }
+    await expect(panel(page).getByText('新增 13 个可编辑图元')).toBeVisible()
+    await expect(panel(page).getByTestId('agent-reply').last()).not.toContainText('提案结构')
     expect(outgoing).toHaveLength(1)
     expect(outgoing[0]).toMatchObject({ path: '/v1/chat/completions', authorization: 'Bearer test-token', body: {
       model: 'provider-model', stream: true,

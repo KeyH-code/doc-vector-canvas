@@ -4,6 +4,7 @@ import type { SceneHistory } from '../core/history'
 import type { SceneAddress } from '../core/sceneGraph'
 import { createAgentEditScope, type AgentPreview } from './editProposal'
 import { maxAgentSourceLength, type SourceReference } from './sourceReference'
+import { defaultFlowPlacement, requestsFlowDiagram } from './flowDiagram'
 import { streamLocalAgent } from './localSimulator'
 import { consumeAgentStream } from './replyStream'
 import { locateScene } from '../core/sceneGraph'
@@ -169,12 +170,15 @@ export function createAgentInteraction(initial: AgentEditorContext, onChange: (s
 
   function buildContext(instruction: string) {
     const { history, address, selection } = current
-    const scene = locateScene(history.scene, address)?.scene
+    const located = locateScene(history.scene, address)
+    const scene = located?.scene
     const explicitContext = state.drafts.length || state.historyIds?.length || state.source
     const styleIds = explicitContext || !scene ? undefined :
       scene.objects.filter(object => selection.includes(object.id) && isAgentStyleable(object)).map(object => object.id)
+    const placement = state.placement ?? (state.source && located?.page && requestsFlowDiagram(instruction)
+      ? defaultFlowPlacement(located.page) : undefined)
     return buildAgentContext(history.scene, address, state.drafts, instruction, {
-      historyIds: state.historyIds, sourceText: state.source?.text, placement: state.placement, styleIds,
+      historyIds: state.historyIds, sourceText: state.source?.text, placement, styleIds,
     })
   }
 

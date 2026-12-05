@@ -63,7 +63,7 @@ connections 是与当前选区直接相关的显式端点绑定。links 中箭�
 处理模式：
 - historySelection：按选中的当前样式和连接关系回答，只读。
 - 无 mode 且有 sourceText：只回答原文相关问题，说明回答依据。
-- mode=diagram：从原文和用户指令提取真实流程。建议用两至八个短节点、最多十二条有向箭头，单起点且无环，箭头只连相邻层。无法得出流程时只回答。提案结构为 {"kind":"flow","nodes":["输入","处理","结果"],"edges":[[0,1],[1,2]]}，连接用零基序号。
+- mode=diagram：从原文和用户指令提取真实流程。建议用两至八个短节点、最多十二条有向箭头，尽量使用单起点，无环，箭头只连相邻层。原文没有明确连接的节点可保持独立，不要补造连线。无法得出流程时只回答。提案结构为 {"kind":"flow","nodes":["输入","处理","结果"],"edges":[[0,1],[1,2]]}，连接用零基序号。
 - mode=style：只能为本轮 objects 建议 stroke、fill、strokeWidth、strokeStyle。线宽 0–96，线型 solid 或 dashed，颜色用六位十六进制；对象已有 fill 时可填充，也可设 transparent。用户询问样式时只回答。仅在明确请求改样式时返回提案，意图或对象不明确时先澄清。
 - 普通就地交互：仅当 instruction 为空且交互文字恰为“改成蓝色虚线”，或恰为“把这两条改成蓝色虚线”且有两个别名时，为该组建议蓝色虚线。纯提问组只读。
 样式提案结构为 {"kind":"style","updates":[{"ref":"o1","changes":{"stroke":"#0000ff","strokeStyle":"dashed"}}]}。每个别名最多一项，禁止添加字段。先以“建议将……”描述提案，应用会单独显示执行结果。带提案时随后另起一行只写 ${tag}，下一行直接写一个 JSON 对象，结尾不加说明或围栏。纯回复无需分隔行。`
@@ -92,8 +92,8 @@ async function* sseData(source: ReadableStream<Uint8Array>, signal?: AbortSignal
   if (data.length) throw new Error('truncated-sse')
 }
 
-export async function* deepSeekEvents(source: ReadableStream<Uint8Array>, signal?: AbortSignal): AsyncGenerator<AgentStreamEvent> {
-  let ended = false, stopped = false, structured = false, textLength = 0, pending = ''
+async function* completionText(source: ReadableStream<Uint8Array>, signal?: AbortSignal) {
+  let ended = false, stopped = false
   for await (const frame of sseData(source, signal)) {
     if (ended) throw new Error('provider-tail')
     if (frame === '[DONE]') { ended = true; continue }
@@ -110,6 +110,67 @@ export async function* deepSeekEvents(source: ReadableStream<Uint8Array>, signal
     const { content } = choice.delta
     if (content == null || content === '') continue
     if (typeof content !== 'string') throw new Error('provider-error')
+    yield content
+  }
+  if (!ended || !stopped || signal?.aborted) throw new Error('provider-interrupted')
+}
+
+function diagramObject(text: string) {
+  let depth = 0, start = -1, quoted = false, escaped = false
+  let result: { proposal: unknown; start: number; end: number } | undefined
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index]
+    if (quoted) {
+      if (escaped) escaped = false
+      else if (char === '\\') escaped = true
+      else if (char === '"') quoted = false
+      continue
+    }
+    if (depth && char === '"') quoted = true
+    else if (char === '{') {
+      if (depth === 0) start = index
+      depth++
+    } else if (depth && char === '}' && --depth === 0) {
+      let value: unknown
+      try { value = JSON.parse(text.slice(start, index + 1)) } catch { continue }
+      if (!isDataRecord(value) || value.kind !== 'flow') continue
+      if (result) return
+      result = { proposal: value, start, end: index + 1 }
+    }
+  }
+  return result
+}
+
+async function* diagramEvents(chunks: AsyncIterable<string>): AsyncGenerator<AgentStreamEvent> {
+  let reply = ''
+  for await (const chunk of chunks) {
+    reply += chunk
+    if (reply.length > 9000) throw new Error('response-too-large')
+  }
+  const tagged = reply.indexOf(delimiter)
+  const tail = tagged < 0 ? reply : reply.slice(tagged + delimiter.length)
+  const block = diagramObject(tail)
+  const structureAt = block?.start ?? tail.indexOf('{')
+  const prefix = tagged < 0 ? (structureAt < 0 ? tail : tail.slice(0, structureAt)) : reply.slice(0, tagged)
+  const text = prefix.replace(/(?:^|\n)\s*(?:(?:提案结构|流程图(?:提案|结构)|JSON)\s*[:：]?)?\s*(?:\x60{3}(?:json)?)?\s*$/i, '').trim()
+  if (!block) {
+    const hint = '本次回复没有提供可绘制的节点和连线。可以补充流程步骤后重试。'
+    yield { kind: 'text-delta', text: text ? text.slice(0, 1000) + '\n\n' + hint : hint }
+    yield { kind: 'complete' }
+    return
+  }
+  const suffix = tail.slice(block.end).replace(/^\s*\x60{3}/, '').trim()
+  const explanation = [text, suffix].filter(Boolean).join('\n\n').slice(0, 1200)
+  yield { kind: 'text-delta', text: explanation || '已生成流程图，见画布预览。' }
+  yield { kind: 'complete', proposal: block.proposal }
+}
+
+export async function* deepSeekEvents(source: ReadableStream<Uint8Array>, signal?: AbortSignal,
+  mode?: AgentModelRequest['mode']): AsyncGenerator<AgentStreamEvent> {
+  const chunks = completionText(source, signal)
+  if (mode === 'diagram') { yield* diagramEvents(chunks); return }
+  let structured = false, textLength = 0, pending = ''
+  for await (const content of chunks) {
     pending += content
     if (structured) {
       if (pending.length > 8000) throw new Error('response-too-large')
@@ -128,7 +189,6 @@ export async function* deepSeekEvents(source: ReadableStream<Uint8Array>, signal
     structured = index >= 0
     if (text) yield { kind: 'text-delta', text }
   }
-  if (!ended || !stopped || signal?.aborted) throw new Error('provider-interrupted')
   if (structured) {
     if (pending.length > 8000) throw new Error('response-too-large')
     yield { kind: 'complete', proposal: JSON.parse(pending) }
