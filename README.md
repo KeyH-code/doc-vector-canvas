@@ -4,7 +4,7 @@
 
 面向协同码力实践挑战原创赛道第 2 题「轻量级矢量绘图 / 示意图工具」。可以从空白画布手工绘图，也可以导入文档，在保留原页的同时添加文字、形状和绑定箭头。[赛事通知](https://shikong.sdu.edu.cn/info/1100/6755.htm)
 
-[快速启动](#快速启动) · [演示操作](#演示操作) · [开发文档](doc/development.md) · [验证记录](doc/plans/agent-mode/results.md) · [AI 使用声明](#ai-使用声明)
+[下载演示视频（ZIP）](demo.zip?raw=true) · [快速启动](#快速启动) · [演示操作](#演示操作) · [开发文档](doc/development.md) · [验证记录](doc/plans/agent-mode/results.md) · [AI 使用声明](#ai-使用声明)
 
 ## 主要功能
 

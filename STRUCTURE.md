@@ -2,7 +2,7 @@
 
 | 位置 | 用途与允许内容 | 命名示例 |
 | --- | --- | --- |
-| 根目录 | 应用入口、依赖锁文件、启动测试配置、使用说明和赛事要求。 | `index.html`、`README.md`、`playwright.config.ts` |
+| 根目录 | 应用入口、依赖锁文件、启动测试配置、使用说明、赛事要求和参赛演示视频包。 | `index.html`、`README.md`、`playwright.config.ts`、`demo.zip` |
 | `src/` | 应用入口和通用样式。入口沿用框架约定。 | `App.tsx`、`styles.css` |
 | `src/core/`、`src/project/` | 图元、命令、撤销和项目文件核心。模块按所处理的对象或流程命名。 | `commands.ts`、`projectFile.ts` |
 | `src/document/`、`src/export/` | 文档读取、底稿渲染和文件导出。模块用格式与职责命名。 | `pdfImport.ts`、`pptxDocument.ts` |
